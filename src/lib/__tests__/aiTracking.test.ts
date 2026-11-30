@@ -22,6 +22,7 @@ import type { FormAnalysisResult } from '../formAnalysisService';
 import { YOGA_EXERCISES, mergeYogaExercises, getYogaPoseMetadata } from '../../data/yogaExercises';
 import { EXERCISE_VIDEO_REGISTRY, getExerciseVideoConfig } from '../../data/exerciseVideos';
 import { getExerciseAICompatibility, isExerciseAITracked, getExerciseTrainingGroup } from '../../data/aiExerciseCompatibility';
+import { YogaPoseTracker } from '../yogaPoseTrackingService';
 
 function makeLandmarks(overrides: Record<number, Partial<NormalizedLandmark>> = {}): NormalizedLandmark[] {
   const arr: NormalizedLandmark[] = Array.from({ length: 33 }, () => ({
@@ -339,13 +340,13 @@ test('normalizeExerciseSlug maps all 8 AI exercises and rejects unsupported slug
 
 // ── 9. Yoga Exercises & YouTube Shorts Registry ──────────────────────
 
-test('all 5 yoga poses are defined with Sanskrit metadata and not falsely marked AI-tracked', () => {
+test('all 5 yoga poses are defined with Sanskrit metadata and marked AI-supported', () => {
   assert.equal(YOGA_EXERCISES.length, 5);
   for (const pose of YOGA_EXERCISES) {
     assert.equal(pose.category, 'yoga');
     assert.equal(getExerciseTrainingGroup(pose), 'Yoga');
-    assert.equal(isExerciseAITracked(pose.slug), false);
-    assert.equal(getExerciseAICompatibility(pose.slug).status, 'coming_soon');
+    assert.equal(isExerciseAITracked(pose.slug), true);
+    assert.equal(getExerciseAICompatibility(pose.slug).status, 'supported');
 
     const meta = getYogaPoseMetadata(pose);
     assert.ok(meta && meta.sanskritName.length > 0);
@@ -366,4 +367,107 @@ test('mergeYogaExercises deduplicates by slug and EXERCISE_VIDEO_REGISTRY covers
   const merged = mergeYogaExercises([YOGA_EXERCISES[0]]);
   assert.equal(merged.length, 5);
   assert.equal(Object.keys(EXERCISE_VIDEO_REGISTRY).length, 75);
+});
+
+// ── 10. AI Yoga Studio Tracking, Timer & Skeleton Mapping ────────────
+
+test('YogaPoseTracker evaluates Tree Pose, Warrior II, Downward Dog, Cobra, and Childs Pose', () => {
+  // 1. Tree Pose: balanced on left leg (left ankle lower y=0.9, right ankle lifted y=0.55)
+  const treeLm = makeLandmarks({
+    [POSE_LANDMARK_INDEX.LEFT_SHOULDER]: { x: 0.45, y: 0.2 },
+    [POSE_LANDMARK_INDEX.RIGHT_SHOULDER]: { x: 0.55, y: 0.2 },
+    [POSE_LANDMARK_INDEX.LEFT_HIP]: { x: 0.46, y: 0.5 },
+    [POSE_LANDMARK_INDEX.RIGHT_HIP]: { x: 0.54, y: 0.5 },
+    [POSE_LANDMARK_INDEX.LEFT_KNEE]: { x: 0.46, y: 0.7 },
+    [POSE_LANDMARK_INDEX.RIGHT_KNEE]: { x: 0.65, y: 0.58 },
+    [POSE_LANDMARK_INDEX.LEFT_ANKLE]: { x: 0.46, y: 0.9 },
+    [POSE_LANDMARK_INDEX.RIGHT_ANKLE]: { x: 0.5, y: 0.55 },
+  });
+  const treeTracker = new YogaPoseTracker('tree_pose');
+  const treeFrame = makeFrame('tree_pose', 1000, { leftKnee: 176, rightKnee: 75, torsoInclination: 4 });
+  assert.equal(treeTracker.update(treeLm, treeFrame, 1000).state, 'ENTERING_POSE'); // 1st stability frame
+  const treeOk = treeTracker.update(treeLm, treeFrame, 1300);
+  assert.equal(treeOk.state, 'POSE_CORRECT');
+  assert.equal(treeOk.formScore, 100);
+  assert.equal(treeOk.isTimerRunning, true);
+
+  // Bent standing leg -> POSE_INCORRECT after persistence (2 frames) & timer pauses
+  const badTreeFrame = makeFrame('tree_pose', 1600, { leftKnee: 140, rightKnee: 75, torsoInclination: 4 });
+  treeTracker.update(treeLm, badTreeFrame, 1600);
+  const treeBad = treeTracker.update(treeLm, badTreeFrame, 1900);
+  assert.equal(treeBad.state, 'POSE_INCORRECT');
+  assert.equal(treeBad.isTimerRunning, false);
+  assert.ok(treeBad.issues.some((i) => i.id === 'tree_bent_standing_leg'));
+
+  // Low visibility -> LOW_CONFIDENCE with null formScore
+  const lowVisLm = makeLandmarks({
+    [POSE_LANDMARK_INDEX.LEFT_ANKLE]: { x: 0.46, y: 0.9, visibility: 0.1 },
+  });
+  const treeLow = treeTracker.update(lowVisLm, badTreeFrame, 2200);
+  assert.equal(treeLow.state, 'LOW_CONFIDENCE');
+  assert.equal(treeLow.formScore, null);
+  assert.equal(treeLow.isTimerRunning, false);
+
+  // User pause / resume / reset
+  treeTracker.pauseHold();
+  assert.equal(treeTracker.getState().isHoldPausedByUser, true);
+  treeTracker.resumeHold();
+  assert.equal(treeTracker.getState().isHoldPausedByUser, false);
+  treeTracker.reset();
+  assert.equal(treeTracker.getState().validHoldDurationMs, 0);
+  assert.equal(treeTracker.getState().totalElapsedMs, 0);
+
+  // 2. Warrior II
+  const w2Lm = makeLandmarks({
+    [POSE_LANDMARK_INDEX.LEFT_HIP]: { x: 0.45, y: 0.5 },
+    [POSE_LANDMARK_INDEX.RIGHT_HIP]: { x: 0.55, y: 0.5 },
+    [POSE_LANDMARK_INDEX.LEFT_ANKLE]: { x: 0.25, y: 0.9 },
+    [POSE_LANDMARK_INDEX.RIGHT_ANKLE]: { x: 0.75, y: 0.9 },
+  });
+  const w2Tracker = new YogaPoseTracker('warrior_ii');
+  const w2Frame = makeFrame('warrior_ii', 1000, { leftKnee: 95, rightKnee: 175, leftShoulder: 90, rightShoulder: 90, torsoInclination: 5 });
+  w2Tracker.update(w2Lm, w2Frame, 1000);
+  assert.equal(w2Tracker.update(w2Lm, w2Frame, 1300).state, 'POSE_CORRECT');
+
+  // 3. Downward Facing Dog
+  const ddLm = makeLandmarks({
+    [POSE_LANDMARK_INDEX.LEFT_SHOULDER]: { x: 0.3, y: 0.7 },
+    [POSE_LANDMARK_INDEX.LEFT_HIP]: { x: 0.5, y: 0.35 },
+    [POSE_LANDMARK_INDEX.LEFT_ANKLE]: { x: 0.75, y: 0.85 },
+  });
+  const ddTracker = new YogaPoseTracker('downward_facing_dog');
+  const ddFrame = makeFrame('downward_facing_dog', 1000, { leftHip: 85, leftShoulder: 165, leftElbow: 172, leftKnee: 168 });
+  ddTracker.update(ddLm, ddFrame, 1000);
+  assert.equal(ddTracker.update(ddLm, ddFrame, 1300).state, 'POSE_CORRECT');
+
+  // 4. Cobra Pose
+  const cobraLm = makeLandmarks({
+    [POSE_LANDMARK_INDEX.LEFT_SHOULDER]: { x: 0.3, y: 0.5 },
+    [POSE_LANDMARK_INDEX.LEFT_HIP]: { x: 0.55, y: 0.75 },
+  });
+  const cobraTracker = new YogaPoseTracker('cobra_pose');
+  const cobraFrame = makeFrame('cobra_pose', 1000, { leftElbow: 135, torsoInclination: 55, bodyAlignment: 138 });
+  cobraTracker.update(cobraLm, cobraFrame, 1000);
+  assert.equal(cobraTracker.update(cobraLm, cobraFrame, 1300).state, 'POSE_CORRECT');
+
+  // 5. Child's Pose
+  const childTracker = new YogaPoseTracker('childs_pose');
+  const childFrame = makeFrame('childs_pose', 1000, { leftHip: 50, leftKnee: 45, torsoInclination: 72 });
+  childTracker.update(makeLandmarks(), childFrame, 1000);
+  assert.equal(childTracker.update(makeLandmarks(), childFrame, 1300).state, 'POSE_CORRECT');
+});
+
+test('skeleton segment map maps Yoga FormIssue IDs to affected segments only', () => {
+  const res: FormAnalysisResult = {
+    status: 'NEEDS_CORRECTION',
+    formScore: 75,
+    scoreConfidence: 90,
+    issues: [{ id: 'warrior2_dropped_arms', name: 'Dropped Arms', severity: 'low', instruction: 'Raise arms' }],
+    primaryInstruction: 'Raise arms',
+    exercise: 'warrior_ii',
+    timestamp: 0,
+  };
+  const map = buildAffectedSegmentMap(res);
+  assert.ok(map.errorJoints.has(POSE_LANDMARK_INDEX.LEFT_WRIST));
+  assert.ok(!map.errorJoints.has(POSE_LANDMARK_INDEX.LEFT_KNEE));
 });

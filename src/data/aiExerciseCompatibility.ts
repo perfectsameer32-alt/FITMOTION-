@@ -8,6 +8,8 @@
  * 4. Exercise-specific form analysis rules (formAnalysisService.ts)
  */
 
+import { normalizeExerciseSlug } from '../lib/biomechanicsService';
+
 export type AITrackingStatus = 'supported' | 'coming_soon';
 
 export interface AITrackingCompatibilityInfo {
@@ -27,23 +29,45 @@ const VERIFIED_AI_TRACKED_SLUGS = new Set<string>([
   'dumbbell_lateral_raise',
   'jumping_jacks',
   'forearm_plank',
+  'tree_pose',
+  'warrior_ii',
+  'downward_facing_dog',
+  'cobra_pose',
+  'childs_pose',
 ]);
+
+const TIMED_HOLD_SLUGS = new Set<string>([
+  'forearm_plank',
+  'plank',
+  'tree_pose',
+  'warrior_ii',
+  'downward_facing_dog',
+  'cobra_pose',
+  'childs_pose',
+]);
+
+function isSupportedSlugOrAlias(slug: string): boolean {
+  const normalized = slug.trim().toLowerCase();
+  if (VERIFIED_AI_TRACKED_SLUGS.has(normalized)) return true;
+  return normalizeExerciseSlug(normalized) !== 'other';
+}
 
 export function getExerciseAICompatibility(slug: string): AITrackingCompatibilityInfo {
   const normalized = slug.trim().toLowerCase();
+  const canonical = normalizeExerciseSlug(normalized);
 
-  if (VERIFIED_AI_TRACKED_SLUGS.has(normalized)) {
-    const isPlank = normalized === 'forearm_plank' || normalized === 'plank';
+  if (isSupportedSlugOrAlias(normalized)) {
+    const isTimedHold = TIMED_HOLD_SLUGS.has(normalized) || TIMED_HOLD_SLUGS.has(canonical);
     return {
       status: 'supported',
       badgeLabel: 'AI Camera Tracked',
-      description: isPlank
-        ? 'Full real-time MediaPipe pose detection, body-alignment telemetry, automatic hold timer, and live form coaching enabled.'
+      description: isTimedHold
+        ? 'Full real-time MediaPipe pose detection, alignment telemetry, automatic valid-hold timer, and live posture coaching enabled.'
         : 'Full real-time MediaPipe pose detection, joint-angle telemetry, automatic rep counting, and live form coaching enabled.',
       supportedFeatures: [
         '33-Landmark Pose Detection',
         'Live Joint-Angle Telemetry',
-        isPlank ? 'Automatic Hold Timer' : 'Automatic Rep Counter',
+        isTimedHold ? 'Automatic Hold Timer' : 'Automatic Rep Counter',
         'Real-Time Form Analysis',
       ],
     };
@@ -59,7 +83,7 @@ export function getExerciseAICompatibility(slug: string): AITrackingCompatibilit
 }
 
 export function isExerciseAITracked(slug: string): boolean {
-  return VERIFIED_AI_TRACKED_SLUGS.has(slug.trim().toLowerCase());
+  return isSupportedSlugOrAlias(slug);
 }
 
 /**

@@ -534,6 +534,11 @@ export type SupportedExerciseType =
   | 'lateral_raises'
   | 'jumping_jacks'
   | 'plank'
+  | 'tree_pose'
+  | 'warrior_ii'
+  | 'downward_facing_dog'
+  | 'cobra_pose'
+  | 'childs_pose'
   | 'other';
 
 export interface ExerciseSpecificTelemetry {
@@ -608,6 +613,11 @@ export function calculateLegSeparationRatio(
  */
 export function normalizeExerciseSlug(slug: string): SupportedExerciseType {
   const s = slug.toLowerCase().replace(/[-_\s]/g, '');
+  if (s.includes('treepose') || s.includes('vrksasana')) return 'tree_pose';
+  if (s.includes('warriorii') || s.includes('warrior2') || s.includes('virabhadrasana')) return 'warrior_ii';
+  if (s.includes('downwardfacingdog') || s.includes('downwarddog') || s.includes('adhomukha')) return 'downward_facing_dog';
+  if (s.includes('cobrapose') || s.includes('bhujangasana')) return 'cobra_pose';
+  if (s.includes('childspose') || s.includes('childpose') || s.includes('balasana')) return 'childs_pose';
   if (s.includes('lunge')) return 'lunges';
   if (s.includes('shoulderpress') || s.includes('overheadbarbellpress') || s.includes('overheadpress')) return 'shoulder_press';
   if (s.includes('lateralraise')) return 'lateral_raises';

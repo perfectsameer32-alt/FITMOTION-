@@ -4,6 +4,7 @@ import {
   CameraOff,
   Video,
   Play,
+  Pause,
   RotateCcw,
   CheckCircle2,
   AlertCircle,
@@ -74,6 +75,11 @@ import {
   MovementPhase,
 } from '../lib/repCountingService';
 import {
+  YogaPoseTracker,
+  YogaPoseEvaluation,
+  isYogaPoseSlug,
+} from '../lib/yogaPoseTrackingService';
+import {
   analyzeExerciseForm,
   FormIssuePersistenceTracker,
   FormAnalysisResult,
@@ -127,6 +133,10 @@ export const AITrainingStudio: React.FC<AITrainingStudioProps> = ({
   const repCounterRef = useRef<ExerciseRepCounter>(new ExerciseRepCounter(selectedSlug));
   const [repState, setRepState] = useState<RepCounterState>(() => repCounterRef.current.getState());
 
+  // ── AI Yoga Studio: Static-Pose Hold & Alignment Tracker ────────────
+  const yogaTrackerRef = useRef<YogaPoseTracker>(new YogaPoseTracker(selectedSlug));
+  const [yogaState, setYogaState] = useState<YogaPoseEvaluation>(() => yogaTrackerRef.current.getState());
+
   // ── Phase 4.5: Real-Time Form Analysis & Voice Coach ────────────────
   const formTrackerRef = useRef<FormIssuePersistenceTracker>(new FormIssuePersistenceTracker(3));
   const voiceCoachRef = useRef<VoiceCoachService>(new VoiceCoachService());
@@ -139,19 +149,20 @@ export const AITrainingStudio: React.FC<AITrainingStudioProps> = ({
     voiceCoachRef.current.setEnabled(nextState);
   };
 
-  // Reset angle smoothing memory, rep counter & form tracker whenever target exercise changes
-  useEffect(() => {
-    smootherRef.current.reset();
-    repCounterRef.current.setExercise(selectedSlug);
-    formTrackerRef.current.reset();
-    voiceCoachRef.current.stop();
-    setRepState(repCounterRef.current.getState());
-    setFormAnalysis(null);
-  }, [selectedSlug]);
-
   const handleResetReps = () => {
     repCounterRef.current.reset();
+    yogaTrackerRef.current.reset();
     setRepState(repCounterRef.current.getState());
+    setYogaState(yogaTrackerRef.current.getState());
+  };
+
+  const handleToggleYogaPause = () => {
+    if (yogaTrackerRef.current.getState().isHoldPausedByUser) {
+      yogaTrackerRef.current.resumeHold();
+    } else {
+      yogaTrackerRef.current.pauseHold();
+    }
+    setYogaState(yogaTrackerRef.current.getState());
   };
 
   // ── Exercise catalog & filters (70-exercise support) ────────────────
@@ -232,7 +243,25 @@ export const AITrainingStudio: React.FC<AITrainingStudioProps> = ({
     () => catalogExercises.find((e) => e.slug === selectedSlug || e.id === selectedSlug) ?? null,
     [catalogExercises, selectedSlug]
   );
-  const aiCompatibility = useMemo(() => getExerciseAICompatibility(selectedSlug), [selectedSlug]);
+  const resolvedSlug = selectedExerciseRecord?.slug ?? selectedSlug;
+  const resolvedSlugRef = useRef<string>(resolvedSlug);
+  resolvedSlugRef.current = resolvedSlug;
+
+  // Reset angle smoothing memory, rep counter, yoga tracker & form tracker whenever target exercise changes
+  useEffect(() => {
+    smootherRef.current.reset();
+    repCounterRef.current.setExercise(resolvedSlug);
+    yogaTrackerRef.current.setPose(resolvedSlug);
+    formTrackerRef.current.reset();
+    voiceCoachRef.current.stop();
+    setRepState(repCounterRef.current.getState());
+    setYogaState(yogaTrackerRef.current.getState());
+    setFormAnalysis(null);
+  }, [resolvedSlug]);
+  const aiCompatibility = useMemo(
+    () => getExerciseAICompatibility(resolvedSlug),
+    [resolvedSlug]
+  );
   const isAISupported = aiCompatibility.status === 'supported';
   const currentVideoConfig: ExerciseVideoConfig | null = getExerciseVideoConfig(selectedSlug, catalogExercises);
   const exerciseName = currentVideoConfig?.name || selectedExerciseRecord?.name || 'Exercise Demonstration';
@@ -295,11 +324,11 @@ export const AITrainingStudio: React.FC<AITrainingStudioProps> = ({
     setFeedbackToast(null);
     setCompletedWorkoutSummary(null);
 
-    const title = `${exerciseName} AI Workout`;
+    const title = `${exerciseName} AI ${selectedExerciseRecord?.category === 'yoga' ? 'Yoga Session' : 'Workout'}`;
     const res = await workoutService.startWorkoutSession({
       userId: user.id,
       title,
-      category: 'strength',
+      category: selectedExerciseRecord?.category ?? 'strength',
     });
     setIsStartingSession(false);
 
@@ -324,15 +353,23 @@ export const AITrainingStudio: React.FC<AITrainingStudioProps> = ({
       return;
     }
 
-    const isPlank = normalizeExerciseSlug(selectedSlug) === 'plank';
+    const isPlank = normalizeExerciseSlug(resolvedSlug) === 'plank';
+    const isYoga = isYogaPoseSlug(resolvedSlug);
+    const isTimedHold = isPlank || isYoga;
+    const activeHoldMs = isYoga ? yogaState.validHoldDurationMs : repState.holdDurationMs;
 
-    if (!isPlank && repState.count <= 0) {
+    if (!isTimedHold && repState.count <= 0) {
       setFeedbackToast({ message: 'Perform at least 1 repetition before logging a set.', type: 'error' });
       return;
     }
 
-    if (isPlank && repState.holdDurationMs < 1000) {
-      setFeedbackToast({ message: 'Hold the plank for at least 1 second before logging a set.', type: 'error' });
+    if (isTimedHold && activeHoldMs < 1000) {
+      setFeedbackToast({
+        message: isYoga
+          ? 'Hold the yoga pose in valid alignment for at least 1 second before logging.'
+          : 'Hold the plank for at least 1 second before logging a set.',
+        type: 'error',
+      });
       return;
     }
 
@@ -340,8 +377,14 @@ export const AITrainingStudio: React.FC<AITrainingStudioProps> = ({
       (e) => e.slug === selectedSlug || e.id === selectedSlug || e.slug === normalizeExerciseSlug(selectedSlug)
     );
     const exerciseId = matchedExercise?.id;
-    if (!exerciseId) {
-      setFeedbackToast({ message: 'Exercise not found in database catalog.', type: 'error' });
+    const isUuid = typeof exerciseId === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(exerciseId);
+    if (!exerciseId || !isUuid) {
+      setFeedbackToast({
+        message: isYoga
+          ? 'Run the yoga exercises seed SQL in Supabase first so yoga poses have database UUIDs for workout_logs.'
+          : 'Exercise not found in database catalog.',
+        type: 'error',
+      });
       return;
     }
 
@@ -352,8 +395,8 @@ export const AITrainingStudio: React.FC<AITrainingStudioProps> = ({
     if (!session) {
       const startRes = await workoutService.startWorkoutSession({
         userId: user.id,
-        title: `${exerciseName} AI Workout`,
-        category: 'strength',
+        title: `${exerciseName} AI ${isYoga ? 'Yoga Session' : 'Workout'}`,
+        category: matchedExercise.category || (isYoga ? 'yoga' : 'strength'),
       });
       if (startRes.error || !startRes.data) {
         setIsLoggingSet(false);
@@ -366,9 +409,9 @@ export const AITrainingStudio: React.FC<AITrainingStudioProps> = ({
     }
 
     const currentSetNumber = sessionLogs.length + 1;
-    const currentReps = isPlank ? 0 : Math.max(0, Math.round(repState.count));
-    const holdDurationSeconds = isPlank ? Math.max(1, Math.round(repState.holdDurationMs / 1000)) : undefined;
-    const rawForm = formAnalysis?.formScore;
+    const currentReps = isTimedHold ? 0 : Math.max(0, Math.round(repState.count));
+    const holdDurationSeconds = isTimedHold ? Math.max(1, Math.round(activeHoldMs / 1000)) : undefined;
+    const rawForm = isYoga ? yogaState.formScore : formAnalysis?.formScore;
     const currentFormScore =
       typeof rawForm === 'number' && !Number.isNaN(rawForm)
         ? Math.min(100, Math.max(0, Math.round(rawForm)))
@@ -378,8 +421,12 @@ export const AITrainingStudio: React.FC<AITrainingStudioProps> = ({
     const formFeedbackSummary = {
       status: formAnalysis?.status ?? 'GOOD',
       formScore: currentFormScore,
-      tracking_mode: isPlank ? 'timed_hold' : 'rep_based',
+      tracking_mode: isYoga ? 'yoga_hold' : isPlank ? 'timed_hold' : 'rep_based',
       ...(holdDurationSeconds !== undefined ? { hold_duration_seconds: holdDurationSeconds } : {}),
+      ...(isYoga ? {
+        total_elapsed_seconds: Math.round(yogaState.totalElapsedMs / 1000),
+        confidence_score: yogaState.confidenceScore,
+      } : {}),
       issues: formAnalysis?.issues?.map(i => ({
         id: i.id,
         name: i.name,
@@ -415,7 +462,9 @@ export const AITrainingStudio: React.FC<AITrainingStudioProps> = ({
     handleResetReps();
 
     setFeedbackToast({
-      message: `Set #${currentSetNumber} logged! (${currentReps} reps${currentFormScore !== null ? ` · ${currentFormScore}% form` : ''})`,
+      message: isTimedHold
+        ? `Set #${currentSetNumber} logged! (${holdDurationSeconds}s hold${currentFormScore !== null ? ` · ${currentFormScore}% form` : ''})`
+        : `Set #${currentSetNumber} logged! (${currentReps} reps${currentFormScore !== null ? ` · ${currentFormScore}% form` : ''})`,
       type: 'success',
     });
   };
@@ -432,20 +481,24 @@ export const AITrainingStudio: React.FC<AITrainingStudioProps> = ({
 
     let finalLogs = [...sessionLogs];
 
-    const isPlank = normalizeExerciseSlug(selectedSlug) === 'plank';
-    const hasPendingSet = isPlank ? repState.holdDurationMs >= 1000 : repState.count > 0;
+    const isPlank = normalizeExerciseSlug(resolvedSlug) === 'plank';
+    const isYoga = isYogaPoseSlug(resolvedSlug);
+    const isTimedHold = isPlank || isYoga;
+    const activeHoldMs = isYoga ? yogaState.validHoldDurationMs : repState.holdDurationMs;
+    const hasPendingSet = isTimedHold ? activeHoldMs >= 1000 : repState.count > 0;
 
-    // If user performed reps (or held a plank) and clicked Finish Workout directly without clicking Log Set first,
+    // If user performed reps (or held a plank/yoga pose) and clicked Finish Workout directly without clicking Log Set first,
     // persist that pending set into workout_logs before completing the session.
     if (hasPendingSet) {
       const matchedExercise = catalogExercises.find(
         (e) => e.slug === selectedSlug || e.id === selectedSlug || e.slug === normalizeExerciseSlug(selectedSlug)
       );
-      if (matchedExercise?.id) {
+      const isUuid = typeof matchedExercise?.id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(matchedExercise.id);
+      if (matchedExercise?.id && isUuid) {
         const pendingSetNumber = finalLogs.length + 1;
-        const pendingReps = isPlank ? 0 : Math.max(0, Math.round(repState.count));
-        const pendingHoldSeconds = isPlank ? Math.max(1, Math.round(repState.holdDurationMs / 1000)) : undefined;
-        const rawForm = formAnalysis?.formScore;
+        const pendingReps = isTimedHold ? 0 : Math.max(0, Math.round(repState.count));
+        const pendingHoldSeconds = isTimedHold ? Math.max(1, Math.round(activeHoldMs / 1000)) : undefined;
+        const rawForm = isYoga ? yogaState.formScore : formAnalysis?.formScore;
         const pendingFormScore =
           typeof rawForm === 'number' && !Number.isNaN(rawForm)
             ? Math.min(100, Math.max(0, Math.round(rawForm)))
@@ -463,8 +516,12 @@ export const AITrainingStudio: React.FC<AITrainingStudioProps> = ({
           formFeedbackSummary: {
             status: formAnalysis?.status ?? 'GOOD',
             formScore: pendingFormScore,
-            tracking_mode: isPlank ? 'timed_hold' : 'rep_based',
+            tracking_mode: isYoga ? 'yoga_hold' : isPlank ? 'timed_hold' : 'rep_based',
             ...(pendingHoldSeconds !== undefined ? { hold_duration_seconds: pendingHoldSeconds } : {}),
+            ...(isYoga ? {
+              total_elapsed_seconds: Math.round(yogaState.totalElapsedMs / 1000),
+              confidence_score: yogaState.confidenceScore,
+            } : {}),
             issues: formAnalysis?.issues?.map(i => ({
               id: i.id,
               name: i.name,
@@ -567,10 +624,12 @@ export const AITrainingStudio: React.FC<AITrainingStudioProps> = ({
     setBiomechanics(null);
     smootherRef.current.reset();
     repCounterRef.current.reset();
+    yogaTrackerRef.current.reset();
     formTrackerRef.current.reset();
     voiceCoachRef.current.stop();
     setFormAnalysis(null);
     setRepState(repCounterRef.current.getState());
+    setYogaState(yogaTrackerRef.current.getState());
     lastVideoTimeRef.current = -1;
     fpsFrameTimesRef.current = [];
     noPersonFramesRef.current = 0;
@@ -650,18 +709,26 @@ export const AITrainingStudio: React.FC<AITrainingStudioProps> = ({
           const avgVis = landmarks.reduce((acc, lm) => acc + (lm.visibility ?? 0), 0) / landmarks.length;
 
           // Phase 4.3: Real-time biomechanics calculation
-          const bioResult = analyzeBiomechanics(landmarks, selectedSlugRef.current, smootherRef.current);
+          const activeSlug = resolvedSlugRef.current;
+          const bioResult = analyzeBiomechanics(landmarks, activeSlug, smootherRef.current);
 
-          // Phase 4.4: Real-time repetition counting state machine
-          const repSnapshot = repCounterRef.current.update(bioResult);
+          const isYoga = isYogaPoseSlug(activeSlug);
+          let repSnapshot = repCounterRef.current.getState();
+          let yogaSnapshot = yogaTrackerRef.current.getState();
+          let formResult: FormAnalysisResult;
 
-          // Phase 4.5: Real-time AI form correction & voice coaching
-          const formResult = analyzeExerciseForm(
-            landmarks,
-            bioResult,
-            selectedSlugRef.current,
-            formTrackerRef.current
-          );
+          if (isYoga) {
+            yogaSnapshot = yogaTrackerRef.current.update(landmarks, bioResult, now);
+            formResult = yogaTrackerRef.current.toFormAnalysisResult();
+          } else {
+            repSnapshot = repCounterRef.current.update(bioResult);
+            formResult = analyzeExerciseForm(
+              landmarks,
+              bioResult,
+              activeSlug,
+              formTrackerRef.current
+            );
+          }
 
           // Real-time segment-level Red / Green / Yellow skeleton rendering
           drawPoseSkeleton(ctx, landmarks, canvas.width, canvas.height, {
@@ -672,14 +739,22 @@ export const AITrainingStudio: React.FC<AITrainingStudioProps> = ({
           // If there is an active technique deviation, speak the corrective coaching prompt
           if (formResult.status === 'NEEDS_CORRECTION' && formResult.primaryInstruction) {
             const hasSevere = formResult.issues.some(i => i.severity === 'high');
-            voiceCoachRef.current.speakCorrection(formResult.primaryInstruction, hasSevere);
+            voiceCoachRef.current.speakCorrection(
+              formResult.primaryInstruction,
+              hasSevere,
+              isYoga ? 6500 : undefined
+            );
           }
 
           // Throttle React state dispatch (~20-25 FPS / 45ms) to guarantee high-performance canvas loops
           if (now - lastTelemetryDispatchRef.current >= 45) {
             lastTelemetryDispatchRef.current = now;
             setBiomechanics(bioResult);
-            setRepState(repSnapshot);
+            if (isYoga) {
+              setYogaState(yogaSnapshot);
+            } else {
+              setRepState(repSnapshot);
+            }
             setFormAnalysis(formResult);
             setPoseState({
               status: 'pose-detected',
@@ -701,14 +776,23 @@ export const AITrainingStudio: React.FC<AITrainingStudioProps> = ({
             formTrackerRef.current.reset();
           }
 
-          const repSnapshot = repCounterRef.current.update(null);
-          const formResult = analyzeExerciseForm(null, null, selectedSlugRef.current);
+          const activeSlug = resolvedSlugRef.current;
+          const isYoga = isYogaPoseSlug(activeSlug);
+          const repSnapshot = isYoga ? repCounterRef.current.getState() : repCounterRef.current.update(null);
+          const yogaSnapshot = isYoga ? yogaTrackerRef.current.update(null, null, now) : yogaTrackerRef.current.getState();
+          const formResult = isYoga
+            ? yogaTrackerRef.current.toFormAnalysisResult()
+            : analyzeExerciseForm(null, null, activeSlug);
 
           const dispatchInterval = noPersonFramesRef.current === 1 ? 0 : 250;
           if (now - lastTelemetryDispatchRef.current >= dispatchInterval) {
             lastTelemetryDispatchRef.current = now;
             setBiomechanics(null);
-            setRepState(repSnapshot);
+            if (isYoga) {
+              setYogaState(yogaSnapshot);
+            } else {
+              setRepState(repSnapshot);
+            }
             setFormAnalysis(formResult);
             setPoseState(prev => ({
               ...prev,
@@ -732,7 +816,7 @@ export const AITrainingStudio: React.FC<AITrainingStudioProps> = ({
 
   // ── Start camera + model ────────────────────────────────────────────
   const handleStartCamera = async () => {
-    if (!isExerciseAITracked(selectedSlug)) {
+    if (!isExerciseAITracked(resolvedSlug)) {
       setFeedbackToast({
         message: `AI tracking is not yet implemented for ${exerciseName}. Select an AI-tracked exercise (Squats, Push-ups, Bicep Curls, Lunges, Shoulder Press, Lateral Raises, Jumping Jacks, or Plank) to use live camera tracking.`,
         type: 'info',
@@ -859,6 +943,10 @@ export const AITrainingStudio: React.FC<AITrainingStudioProps> = ({
           jointTag = ` · ALIGN: ${biomechanics.smoothed.bodyAlignment}°`;
         }
         const scoreTag = formAnalysis?.formScore !== null && formAnalysis?.formScore !== undefined ? ` · FORM: ${formAnalysis.formScore}` : '';
+        if (isYogaPoseSlug(resolvedSlug)) {
+          const holdSecs = Math.floor(yogaState.validHoldDurationMs / 1000);
+          return `YOGA HOLD: ${holdSecs}s · ${yogaState.state} · CONF: ${yogaState.confidenceScore}%${scoreTag} · ${poseState.fps} FPS`;
+        }
         if (norm === 'plank') {
           const holdSecs = Math.floor(repState.holdDurationMs / 1000);
           return `HOLD: ${holdSecs}s · ${repState.currentPhase}${jointTag}${scoreTag} · ${poseState.fps} FPS`;
@@ -1070,6 +1158,16 @@ export const AITrainingStudio: React.FC<AITrainingStudioProps> = ({
                   <span className="px-2 py-0.5 rounded-md bg-white/[0.04] border border-white/10 capitalize">
                     {(getExerciseEquipmentList(selectedExerciseRecord).join(', ') || 'bodyweight').replace(/_/g, ' ')}
                   </span>
+                </div>
+              )}
+
+              {import.meta.env.DEV && (
+                <div className="mt-2 px-2.5 py-1.5 rounded-lg bg-sky-500/10 border border-sky-500/25 text-[10px] font-mono text-sky-300 flex flex-wrap gap-x-3 gap-y-1">
+                  <span>selected: <strong>{selectedSlug}</strong></span>
+                  <span>resolved: <strong>{resolvedSlug}</strong></span>
+                  <span>norm: <strong>{normalizeExerciseSlug(resolvedSlug)}</strong></span>
+                  <span>compat: <strong>{aiCompatibility.status}</strong></span>
+                  <span>engine: <strong>{isYogaPoseSlug(resolvedSlug) ? 'YogaPoseTracker' : 'ExerciseRepCounter'}</strong></span>
                 </div>
               )}
             </div>
@@ -1926,7 +2024,140 @@ export const AITrainingStudio: React.FC<AITrainingStudioProps> = ({
           </div>
         </div>
 
-        {/* ── Phase 4.4: Automatic Repetition Counter & Movement Phase Hero ── */}
+        {/* ── Phase 4.4 / Yoga Studio: Hold Timer or Rep Counter Hero ── */}
+        {isYogaPoseSlug(resolvedSlug) ? (
+          <div className="rounded-2xl border border-[#d4ff00]/25 bg-gradient-to-br from-[#d4ff00]/[0.07] via-black/50 to-black/70 p-5 backdrop-blur-md relative overflow-hidden shadow-[0_0_35px_rgba(212,255,0,0.07)] space-y-5">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 relative z-10">
+              {/* Left: Valid Hold Duration & Posture State */}
+              <div className="flex flex-wrap items-center gap-6 sm:gap-8">
+                <div className="flex flex-col">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[10px] font-mono uppercase tracking-widest text-zinc-400">
+                      Valid Hold Duration
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleToggleYogaPause}
+                      title={yogaState.isHoldPausedByUser ? 'Resume Hold Timer' : 'Pause Hold Timer'}
+                      className="px-2 py-0.5 rounded-md text-[10px] font-mono bg-white/5 hover:bg-white/10 text-zinc-300 border border-white/10 flex items-center gap-1 cursor-pointer"
+                    >
+                      {yogaState.isHoldPausedByUser ? <Play className="w-3 h-3 text-[#d4ff00]" /> : <Pause className="w-3 h-3 text-amber-400" />}
+                      <span>{yogaState.isHoldPausedByUser ? 'Resume' : 'Pause'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleResetReps}
+                      title="Reset Yoga Hold Timer"
+                      className="p-1 rounded-md text-zinc-500 hover:text-[#d4ff00] hover:bg-white/5 transition-colors cursor-pointer"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <div className="flex items-baseline gap-2.5 mt-1">
+                    <span className="text-5xl sm:text-6xl font-black font-mono text-[#d4ff00] tracking-tight">
+                      {formatDuration(Math.floor(yogaState.validHoldDurationMs / 1000))}
+                    </span>
+                    <span className="text-xs font-mono text-zinc-400">
+                      / {formatDuration(Math.floor(yogaState.totalElapsedMs / 1000))} elapsed
+                    </span>
+                  </div>
+                </div>
+
+                <div className="h-14 w-[1px] bg-white/10 hidden sm:block" />
+
+                <div className="flex flex-col">
+                  <span className="text-[10px] font-mono uppercase tracking-widest text-zinc-400 mb-1.5">
+                    Posture Status
+                  </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className={`px-3 py-1 rounded-full text-xs font-mono font-bold uppercase border ${
+                      yogaState.state === 'POSE_CORRECT'
+                        ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/40'
+                        : yogaState.state === 'POSE_INCORRECT'
+                          ? 'bg-red-500/15 text-red-400 border-red-500/40'
+                          : yogaState.state === 'LOW_CONFIDENCE'
+                            ? 'bg-amber-500/15 text-amber-400 border-amber-500/40'
+                            : 'bg-white/5 text-zinc-300 border-white/10'
+                    }`}>
+                      {yogaState.state.replace(/_/g, ' ')}
+                    </span>
+                    <span className="text-[11px] font-mono px-2.5 py-1 rounded-full bg-white/[0.04] border border-white/10 text-zinc-300">
+                      Form: <strong className="text-[#d4ff00]">{yogaState.formScore !== null ? `${yogaState.formScore}%` : '—'}</strong>
+                    </span>
+                    <span className="text-[11px] font-mono px-2.5 py-1 rounded-full bg-white/[0.04] border border-white/10 text-zinc-300">
+                      Confidence: <strong className="text-white">{yogaState.confidenceScore}%</strong>
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Right: Pose-specific correction cue */}
+              <div className="flex-1 max-w-md flex flex-col justify-center">
+                <div className="text-[10px] font-mono uppercase tracking-widest text-zinc-400 mb-1">
+                  Live Yoga Alignment Cue
+                </div>
+                <div className="p-3 rounded-xl bg-black/40 border border-white/10 text-xs text-zinc-200 leading-relaxed">
+                  {yogaState.primaryInstruction}
+                </div>
+              </div>
+            </div>
+
+            {/* Individual Alignment Measurements */}
+            {yogaState.measurements.length > 0 && (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-2 border-t border-white/10">
+                {yogaState.measurements.map((m) => (
+                  <div key={m.label} className="p-2.5 rounded-xl bg-black/40 border border-white/10 flex flex-col">
+                    <span className="text-[10px] font-mono uppercase text-zinc-500">{m.label}</span>
+                    <div className="flex items-baseline justify-between mt-1">
+                      <span className={`text-sm font-mono font-bold ${
+                        m.status === 'good'
+                          ? 'text-emerald-400'
+                          : m.status === 'warn'
+                            ? 'text-red-400'
+                            : 'text-amber-400'
+                      }`}>
+                        {m.value}
+                      </span>
+                      <span className="text-[10px] font-mono text-zinc-500">{m.target}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Yoga Set Logging */}
+            <div className="pt-3 border-t border-white/10 flex flex-wrap items-center justify-between gap-3">
+              <button
+                type="button"
+                onClick={handleCompleteSet}
+                disabled={isLoggingSet || yogaState.validHoldDurationMs < 1000}
+                className="px-4 py-2.5 rounded-xl bg-[#d4ff00] text-black font-bold text-xs hover:bg-[#bfe600] active:scale-[0.98] transition-all flex items-center gap-2 shadow-[0_0_20px_rgba(212,255,0,0.25)] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+              >
+                {isLoggingSet ? (
+                  <div className="w-3.5 h-3.5 border-2 border-black border-t-transparent rounded-full animate-spin" />
+                ) : (
+                  <Save className="w-3.5 h-3.5" />
+                )}
+                <span>
+                  Complete & Log Hold #{sessionLogs.length + 1} ({Math.floor(yogaState.validHoldDurationMs / 1000)}s Hold
+                  {yogaState.formScore !== null ? ` · ${yogaState.formScore}% Form` : ''})
+                </span>
+              </button>
+
+              {activeSession && sessionLogs.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleFinishWorkout}
+                  disabled={isCompletingSession}
+                  className="px-4 py-2.5 rounded-xl bg-green-500/15 border border-green-500/30 text-green-400 font-bold text-xs hover:bg-green-500/25 active:scale-[0.98] transition-all flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span>Finish Session</span>
+                </button>
+              )}
+            </div>
+          </div>
+        ) : (
         <div className="rounded-2xl border border-[#d4ff00]/25 bg-gradient-to-br from-[#d4ff00]/[0.07] via-black/50 to-black/70 p-5 backdrop-blur-md relative overflow-hidden shadow-[0_0_35px_rgba(212,255,0,0.07)]">
           <div className="absolute top-0 right-0 w-72 h-72 bg-[#d4ff00]/[0.03] rounded-full blur-3xl pointer-events-none" />
 
@@ -2093,7 +2324,11 @@ export const AITrainingStudio: React.FC<AITrainingStudioProps> = ({
                       className="px-3 py-1.5 rounded-xl bg-black/60 border border-white/10 flex items-center gap-2 text-xs font-mono"
                     >
                       <span className="text-[#d4ff00] font-bold">Set {log.set_number}:</span>
-                      <span className="text-white">{log.reps_completed} reps</span>
+                      <span className="text-white">
+                        {log.reps_completed === 0 && typeof (log.form_feedback_summary as { hold_duration_seconds?: number } | null)?.hold_duration_seconds === 'number'
+                          ? `${(log.form_feedback_summary as { hold_duration_seconds?: number }).hold_duration_seconds}s hold`
+                          : `${log.reps_completed} reps`}
+                      </span>
                       {log.weight_kg > 0 && <span className="text-zinc-400">@{log.weight_kg}kg</span>}
                       {log.form_score !== null && (
                         <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
@@ -2109,6 +2344,7 @@ export const AITrainingStudio: React.FC<AITrainingStudioProps> = ({
             )}
           </div>
         </div>
+        )}
 
         {/* ── Phase 4.5: AI Technique Correction & Real-Time Voice Coach Panel ── */}
         <div className="rounded-2xl border border-white/10 bg-[#0e0e12] p-5 shadow-xl relative overflow-hidden space-y-4">

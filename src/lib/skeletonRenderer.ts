@@ -275,6 +275,136 @@ export function buildAffectedSegmentMap(formAnalysis?: FormAnalysisResult | null
         ]);
         break;
 
+      // ── Yoga: Tree Pose ──────────────────────────────────────────────
+      case 'tree_bent_standing_leg':
+        addJoints([23, 24, 25, 26, 27, 28]);
+        addEdges([
+          [23, 25],
+          [25, 27],
+          [24, 26],
+          [26, 28],
+        ]);
+        break;
+      case 'tree_foot_on_knee':
+        addJoints([25, 26, 27, 28]);
+        addEdges([
+          [25, 27],
+          [26, 28],
+        ]);
+        break;
+      case 'tree_torso_tilt':
+      case 'tree_hip_hike':
+      case 'tree_uneven_shoulders':
+        addJoints([11, 12, 23, 24]);
+        addEdges([
+          [11, 12],
+          [11, 23],
+          [12, 24],
+          [23, 24],
+        ]);
+        break;
+
+      // ── Yoga: Warrior II ─────────────────────────────────────────────
+      case 'warrior2_shallow_front_knee':
+      case 'warrior2_bent_back_leg':
+        addJoints([23, 24, 25, 26, 27, 28]);
+        addEdges([
+          [23, 25],
+          [25, 27],
+          [24, 26],
+          [26, 28],
+        ]);
+        break;
+      case 'warrior2_dropped_arms':
+        addJoints([11, 12, 13, 14, 15, 16]);
+        addEdges([
+          [11, 13],
+          [13, 15],
+          [12, 14],
+          [14, 16],
+        ]);
+        break;
+      case 'warrior2_torso_lean':
+      case 'warrior2_uneven_hips':
+        addJoints([11, 12, 23, 24]);
+        addEdges([
+          [11, 12],
+          [11, 23],
+          [12, 24],
+          [23, 24],
+        ]);
+        break;
+
+      // ── Yoga: Downward Facing Dog ────────────────────────────────────
+      case 'downdog_collapsed_hips':
+        addJoints([11, 12, 23, 24]);
+        addEdges([
+          [11, 23],
+          [12, 24],
+          [23, 24],
+        ]);
+        break;
+      case 'downdog_bent_elbows':
+      case 'downdog_closed_shoulders':
+        addJoints([11, 12, 13, 14, 15, 16]);
+        addEdges([
+          [11, 13],
+          [13, 15],
+          [12, 14],
+          [14, 16],
+        ]);
+        break;
+      case 'downdog_bent_knees':
+        addJoints([23, 24, 25, 26, 27, 28]);
+        addEdges([
+          [23, 25],
+          [25, 27],
+          [24, 26],
+          [26, 28],
+        ]);
+        break;
+
+      // ── Yoga: Cobra Pose ─────────────────────────────────────────────
+      case 'cobra_locked_arms':
+        addJoints([11, 12, 13, 14, 15, 16]);
+        addEdges([
+          [11, 13],
+          [13, 15],
+          [12, 14],
+          [14, 16],
+        ]);
+        break;
+      case 'cobra_excessive_hyperextension':
+      case 'cobra_flat_prone':
+        addJoints([11, 12, 23, 24]);
+        addEdges([
+          [11, 23],
+          [12, 24],
+          [11, 12],
+          [23, 24],
+        ]);
+        break;
+
+      // ── Yoga: Child's Pose ───────────────────────────────────────────
+      case 'child_hips_too_high':
+        addJoints([23, 24, 25, 26, 27, 28]);
+        addEdges([
+          [23, 25],
+          [25, 27],
+          [24, 26],
+          [26, 28],
+        ]);
+        break;
+      case 'child_upright_torso':
+        addJoints([11, 12, 23, 24]);
+        addEdges([
+          [11, 23],
+          [12, 24],
+          [11, 12],
+          [23, 24],
+        ]);
+        break;
+
       default:
         break;
     }
