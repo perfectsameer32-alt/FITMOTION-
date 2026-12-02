@@ -88,6 +88,12 @@ import {
 } from '../lib/formAnalysisService';
 import { VoiceCoachService } from '../lib/voiceCoachService';
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function isValidUuid(value: unknown): value is string {
+  return typeof value === 'string' && UUID_REGEX.test(value);
+}
+
 interface AITrainingStudioProps {
   availableExercises?: Exercise[];
   initialExerciseSlug?: string;
@@ -373,12 +379,11 @@ export const AITrainingStudio: React.FC<AITrainingStudioProps> = ({
       return;
     }
 
-    const matchedExercise = catalogExercises.find(
-      (e) => e.slug === selectedSlug || e.id === selectedSlug || e.slug === normalizeExerciseSlug(selectedSlug)
+    const matchedExercise = selectedExerciseRecord ?? catalogExercises.find(
+      (e) => e.slug === selectedSlug || e.id === selectedSlug || e.slug === normalizeExerciseSlug(resolvedSlug)
     );
     const exerciseId = matchedExercise?.id;
-    const isUuid = typeof exerciseId === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(exerciseId);
-    if (!exerciseId || !isUuid) {
+    if (!isValidUuid(exerciseId)) {
       setFeedbackToast({
         message: isYoga
           ? 'Run the yoga exercises seed SQL in Supabase first so yoga poses have database UUIDs for workout_logs.'
@@ -396,7 +401,7 @@ export const AITrainingStudio: React.FC<AITrainingStudioProps> = ({
       const startRes = await workoutService.startWorkoutSession({
         userId: user.id,
         title: `${exerciseName} AI ${isYoga ? 'Yoga Session' : 'Workout'}`,
-        category: matchedExercise.category || (isYoga ? 'yoga' : 'strength'),
+        category: matchedExercise?.category || (isYoga ? 'yoga' : 'strength'),
       });
       if (startRes.error || !startRes.data) {
         setIsLoggingSet(false);
@@ -490,11 +495,10 @@ export const AITrainingStudio: React.FC<AITrainingStudioProps> = ({
     // If user performed reps (or held a plank/yoga pose) and clicked Finish Workout directly without clicking Log Set first,
     // persist that pending set into workout_logs before completing the session.
     if (hasPendingSet) {
-      const matchedExercise = catalogExercises.find(
-        (e) => e.slug === selectedSlug || e.id === selectedSlug || e.slug === normalizeExerciseSlug(selectedSlug)
+      const matchedExercise = selectedExerciseRecord ?? catalogExercises.find(
+        (e) => e.slug === selectedSlug || e.id === selectedSlug || e.slug === normalizeExerciseSlug(resolvedSlug)
       );
-      const isUuid = typeof matchedExercise?.id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(matchedExercise.id);
-      if (matchedExercise?.id && isUuid) {
+      if (matchedExercise && isValidUuid(matchedExercise.id)) {
         const pendingSetNumber = finalLogs.length + 1;
         const pendingReps = isTimedHold ? 0 : Math.max(0, Math.round(repState.count));
         const pendingHoldSeconds = isTimedHold ? Math.max(1, Math.round(activeHoldMs / 1000)) : undefined;

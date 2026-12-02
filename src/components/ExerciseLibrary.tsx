@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { Exercise } from '../types/database';
 import { workoutService } from '../lib/workoutService';
+import { useLanguage } from '../contexts/LanguageContext';
 import {
   getExerciseAICompatibility,
   getExerciseEquipmentList,
@@ -55,6 +56,7 @@ export const ExerciseLibrary: React.FC<ExerciseLibraryProps> = ({
   onSelectExercise,
   selectedExerciseIds = [],
 }) => {
+  const { t } = useLanguage();
   const [exercises, setExercises] = useState<Exercise[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
@@ -179,21 +181,21 @@ export const ExerciseLibrary: React.FC<ExerciseLibraryProps> = ({
         <div>
           <div className="flex flex-wrap items-center gap-2 mb-1">
             <span className="text-[10px] font-mono uppercase tracking-widest text-[#d4ff00] bg-[#d4ff00]/10 border border-[#d4ff00]/30 px-2 py-0.5 rounded-full">
-              Reference Catalog
+              {t('library.badge')}
             </span>
             <span className="text-xs text-zinc-400 font-mono">
               {filteredExercises.length} of {exercises.length}{' '}
               {exercises.length === 1 ? 'Exercise' : 'Exercises'}
             </span>
             <span className="text-[10px] font-mono text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full">
-              {aiSupportedCount} AI Camera Tracked
+              {aiSupportedCount} {t('library.aiSupported')}
             </span>
           </div>
           <h2 className="text-xl sm:text-2xl font-black text-white font-display">
-            Exercise Library
+            {t('library.title')}
           </h2>
           <p className="text-xs text-zinc-400 mt-1">
-            Structured movement catalog with execution cues, common mistakes, safety guidance, and honest AI tracking status.
+            {t('library.subtitle')}
           </p>
         </div>
 
@@ -204,7 +206,7 @@ export const ExerciseLibrary: React.FC<ExerciseLibraryProps> = ({
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search exercise or muscle..."
+            placeholder={t('library.searchPlaceholder')}
             className="w-full pl-9 pr-3.5 py-2 rounded-xl bg-black/40 border border-white/10 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-[#d4ff00] transition-colors"
           />
         </div>

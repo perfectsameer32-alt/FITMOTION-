@@ -20,6 +20,7 @@ import {
   Info,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { useLanguage } from '../contexts/LanguageContext';
 import { Exercise } from '../types/database';
 import { WorkoutSessionWithLogs } from '../lib/workoutService';
 import {
@@ -63,6 +64,7 @@ export const FitnessAssistant: React.FC<FitnessAssistantProps> = ({
   onStartAITrackedExercise,
 }) => {
   const { user } = useAuth();
+  const { t } = useLanguage();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [inputValue, setInputValue] = useState<string>('');
   const [isSending, setIsSending] = useState<boolean>(false);
@@ -255,6 +257,12 @@ export const FitnessAssistant: React.FC<FitnessAssistantProps> = ({
                 <div className="text-[9px] font-mono uppercase text-zinc-500">Total Reps</div>
                 <div className="text-sm font-mono font-bold text-[#d4ff00]">{card.totalReps}</div>
               </div>
+              {typeof card.totalHoldSeconds === 'number' && card.totalHoldSeconds > 0 && (
+                <div className="p-2 rounded-xl bg-white/[0.03] border border-white/5">
+                  <div className="text-[9px] font-mono uppercase text-zinc-500">Hold Time</div>
+                  <div className="text-sm font-mono font-bold text-emerald-400">{card.totalHoldSeconds}s</div>
+                </div>
+              )}
               <div className="p-2 rounded-xl bg-white/[0.03] border border-white/5">
                 <div className="text-[9px] font-mono uppercase text-zinc-500">Avg Form</div>
                 <div className="text-sm font-mono font-bold text-white">
@@ -388,14 +396,14 @@ export const FitnessAssistant: React.FC<FitnessAssistantProps> = ({
           <div>
             <div className="flex items-center gap-2">
               <h2 className="text-lg font-black text-white font-display">
-                FITMOTION AI Coach
+                FITMOTION {t('coach.title')}
               </h2>
               <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded-full bg-[#d4ff00]/10 text-[#d4ff00] border border-[#d4ff00]/30">
                 Grounded Telemetry
               </span>
             </div>
             <p className="text-xs text-zinc-400">
-              Ask about your progress, recovery, workout planning, or AI form scores. Non-medical fitness guidance.
+              {t('coach.subtitle')}
             </p>
           </div>
         </div>
@@ -541,7 +549,7 @@ export const FitnessAssistant: React.FC<FitnessAssistantProps> = ({
             value={inputValue}
             onChange={(e) => setInputValue(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder="Ask your AI Coach (e.g., What should I train today?)…"
+            placeholder={t('coach.placeholder')}
             disabled={isSending}
             className="flex-1 resize-none rounded-2xl bg-black/50 border border-white/15 px-4 py-3 text-xs sm:text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-[#d4ff00] disabled:opacity-50"
           />
@@ -552,7 +560,7 @@ export const FitnessAssistant: React.FC<FitnessAssistantProps> = ({
             className="px-4 py-3 rounded-2xl bg-[#d4ff00] text-black font-bold text-xs hover:bg-[#bfe600] active:scale-[0.98] transition-all flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shrink-0"
           >
             <Send className="w-4 h-4" />
-            <span className="hidden sm:inline">Send</span>
+            <span className="hidden sm:inline">{t('coach.send')}</span>
           </button>
         </div>
       </div>

@@ -8,6 +8,19 @@
 //   - GEMINI_MODEL (defaults to 'gemini-2.5-flash')
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import {
+  AI_TRACKED_EXERCISES_SUPPORTED,
+  DbGoal,
+  DbPreferences,
+  DbWorkoutSession,
+  PeriodKey,
+  aggregateVerifiedPeriod,
+  buildRecentCompletedSessionsForPeriod,
+  computeServerGoalProgress,
+  computeServerMuscleFrequencyAndRecovery,
+  computeServerPersonalRecords,
+  computeServerWeeklyConsistency,
+} from './coachAnalytics.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -20,11 +33,9 @@ const MAX_HISTORY_ITEMS = 10;
 const MAX_CONTEXT_CHARS = 35000;
 const RATE_LIMIT_WINDOW_MS = 60_000;
 const RATE_LIMIT_MAX_REQUESTS = 15;
-const MS_PER_DAY = 24 * 60 * 60 * 1000;
+const GEMINI_TIMEOUT_MS = 20_000;
 
 const userRateMap = new Map<string, number[]>();
-
-type PeriodKey = '7d' | '30d' | 'all';
 
 interface ChatTurn {
   role: 'user' | 'assistant';
@@ -36,49 +47,19 @@ interface RequestPayload {
   history?: ChatTurn[];
   intent?: string;
   requestedPeriod?: PeriodKey;
-  groundedContext?: Record<string, unknown>;
 }
 
-interface DbWorkoutLog {
-  id: string;
-  session_id: string;
-  exercise_id: string;
-  set_number: number;
-  reps_completed: number | null;
-  weight_kg: number | null;
-  form_score: number | null;
-  form_feedback_summary: Record<string, unknown> | null;
-  created_at: string;
-  exercise?: {
-    name?: string;
-    slug?: string;
-    primary_muscle_group?: string;
-  } | null;
-}
+class GeminiUpstreamError extends Error {
+  status: number;
+  code: string;
+  userMessage: string;
 
-interface DbWorkoutSession {
-  id: string;
-  user_id: string;
-  title: string;
-  category: string;
-  duration_seconds: number | null;
-  calories_burned_est: number | null;
-  average_form_score: number | null;
-  started_at: string;
-  completed_at: string | null;
-  workout_logs?: DbWorkoutLog[] | null;
-}
-
-interface VerifiedPeriodSummary {
-  periodKey: PeriodKey;
-  periodLabel: string;
-  completedWorkouts: number;
-  totalTrainingMinutes: number;
-  totalReps: number;
-  averageFormScore: number | null;
-  estimatedCalories: number;
-  incompleteSessionsCount: number;
-  incompleteSessionsReps: number;
+  constructor(status: number, code: string, userMessage: string) {
+    super(userMessage);
+    this.status = status;
+    this.code = code;
+    this.userMessage = userMessage;
+  }
 }
 
 function jsonResponse(body: Record<string, unknown>, status = 200) {
@@ -105,103 +86,19 @@ function checkRateLimit(userId: string): boolean {
   return true;
 }
 
-function aggregateVerifiedPeriod(
-  allSessions: DbWorkoutSession[],
-  periodKey: PeriodKey,
-  nowMs: number
-): VerifiedPeriodSummary {
-  const completedSessions = allSessions.filter((s) => Boolean(s.completed_at));
-  const incompleteSessions = allSessions.filter((s) => !s.completed_at);
-
-  let incompleteSessionsReps = 0;
-  for (const s of incompleteSessions) {
-    for (const l of s.workout_logs ?? []) {
-      incompleteSessionsReps += Math.max(0, Number(l.reps_completed) || 0);
-    }
-  }
-
-  const rangeDays = periodKey === '7d' ? 7 : periodKey === '30d' ? 30 : null;
-  const cutoffMs = rangeDays !== null ? nowMs - rangeDays * MS_PER_DAY : null;
-
-  const filtered =
-    cutoffMs !== null
-      ? completedSessions.filter((s) => {
-          const ts = new Date(s.completed_at || s.started_at).getTime();
-          return !Number.isNaN(ts) && ts >= cutoffMs && ts <= nowMs;
-        })
-      : completedSessions;
-
-  const totalTrainingSeconds = filtered.reduce(
-    (acc, s) => acc + Math.max(0, Number(s.duration_seconds) || 0),
-    0
-  );
-  const estimatedCalories = Math.round(
-    filtered.reduce((acc, s) => acc + Math.max(0, Number(s.calories_burned_est) || 0), 0)
-  );
-
-  let totalReps = 0;
-  let validFormSum = 0;
-  let validFormCount = 0;
-  const seenLogIds = new Set<string>();
-
-  for (const session of filtered) {
-    const logs = session.workout_logs ?? [];
-    let sessionHasScoredLog = false;
-
-    for (const log of logs) {
-      if (seenLogIds.has(log.id)) continue;
-      seenLogIds.add(log.id);
-
-      totalReps += Math.max(0, Number(log.reps_completed) || 0);
-      if (typeof log.form_score === 'number' && !Number.isNaN(log.form_score)) {
-        validFormSum += log.form_score;
-        validFormCount += 1;
-        sessionHasScoredLog = true;
-      }
-    }
-
-    if (
-      !sessionHasScoredLog &&
-      typeof session.average_form_score === 'number' &&
-      !Number.isNaN(session.average_form_score)
-    ) {
-      validFormSum += session.average_form_score;
-      validFormCount += 1;
-    }
-  }
-
-  const periodLabel =
-    periodKey === '7d'
-      ? 'Last 7 Days (Completed)'
-      : periodKey === '30d'
-        ? 'Last 30 Days (Completed)'
-        : 'All Time (Completed)';
-
-  return {
-    periodKey,
-    periodLabel,
-    completedWorkouts: filtered.length,
-    totalTrainingMinutes: Math.round(totalTrainingSeconds / 60),
-    totalReps,
-    averageFormScore: validFormCount > 0 ? Math.round(validFormSum / validFormCount) : null,
-    estimatedCalories,
-    incompleteSessionsCount: incompleteSessions.length,
-    incompleteSessionsReps,
-  };
-}
-
 function buildSystemPrompt(): string {
   return [
     'You are the FITMOTION AI Fitness Coach.',
     'You are a knowledgeable, supportive fitness guidance assistant—NOT a medical professional.',
     '',
     'STRICT GROUNDING & HONESTY RULES:',
-    '1. Base all personal statistics strictly on SERVER_VERIFIED_METRICS provided in this request.',
-    '2. Always state the exact date window from SERVER_VERIFIED_METRICS.periodLabel (e.g. "All Time", "Last 30 Days", or "Last 7 Days"). Never mix a 7-day text narrative with 30-day or all-time numbers.',
-    '3. Never invent workout counts, weights, repetitions, form scores, or dates.',
-    '4. If SERVER_VERIFIED_METRICS.incompleteSessionsCount > 0 and the user asks why totals differ or about unlogged reps, mention clearly that incomplete (unfinished) sessions are excluded from completed workout counts.',
-    '5. Clearly distinguish MEASURED data (completed workouts, reps, weights, form scores) from ESTIMATES (estimated calories burned, ~48h muscle recovery heuristic) and ADVISORY RECOMMENDATIONS.',
-    '6. Only three exercises support real-time AI camera pose tracking: squats, pushups, and bicep_curls. Never claim any other exercise has live camera tracking.',
+    '1. Base all personal statistics strictly on SERVER_VERIFIED_METRICS, SERVER_PERSONAL_RECORDS, SERVER_MUSCLE_RECOVERY, SERVER_WEEKLY_CONSISTENCY, and SERVER_GOAL_PROGRESS provided in this request.',
+    '2. Always state the exact date window from SERVER_VERIFIED_METRICS.periodLabel (e.g. "All Time (Completed)", "Last 30 Days (Completed)", or "Last 7 Days (Completed)"). Never mix a 7-day narrative with 30-day or all-time numbers.',
+    '3. Never invent workout counts, weights, repetitions, hold durations, form scores, or dates.',
+    '4. Timed holds (Forearm Plank and Yoga poses) are measured in seconds (`totalHoldSeconds` / `hold_duration_seconds`), NEVER as repetitions.',
+    '5. If SERVER_VERIFIED_METRICS.incompleteSessionsCount > 0 and the user asks why totals differ, explain clearly that incomplete (unfinished) sessions are excluded from completed workout counts.',
+    '6. Clearly distinguish MEASURED data (completed workouts, reps, hold seconds, weights, form scores, PRs) from ESTIMATES (estimated calories burned, ~48h muscle recovery heuristic).',
+    '7. Real-time AI camera pose tracking is supported ONLY for the 14 slugs in `ai_tracked_exercises_supported` (8 gym exercises: squats, pushups, bicep_curls, lunges, overhead/dumbbell shoulder press, lateral raises, jumping jacks, forearm plank; and 5 yoga poses: tree pose, warrior II, downward facing dog, cobra pose, child\'s pose). Never claim any other exercise has live camera tracking.',
     '',
     'SAFETY RULES:',
     '- Never diagnose injuries or medical conditions.',
@@ -250,25 +147,73 @@ async function callGeminiAdapter(params: {
     model
   )}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
-  const response = await fetch(endpoint, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      systemInstruction: {
-        parts: [{ text: buildSystemPrompt() }],
-      },
-      contents,
-      generationConfig: {
-        temperature: 0.3,
-        maxOutputTokens: 700,
-      },
-    }),
-  });
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), GEMINI_TIMEOUT_MS);
+
+  let response: Response;
+  try {
+    response = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: controller.signal,
+      body: JSON.stringify({
+        systemInstruction: {
+          parts: [{ text: buildSystemPrompt() }],
+        },
+        contents,
+        generationConfig: {
+          temperature: 0.3,
+          maxOutputTokens: 750,
+        },
+      }),
+    });
+  } catch (err: unknown) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new GeminiUpstreamError(
+        504,
+        'UPSTREAM_TIMEOUT',
+        'The AI Coach took too long to respond (20s timeout). Please try again.'
+      );
+    }
+    throw new GeminiUpstreamError(
+      502,
+      'UPSTREAM_UNAVAILABLE',
+      'Unable to connect to the AI Coach provider. Please try again shortly.'
+    );
+  } finally {
+    clearTimeout(timeoutId);
+  }
 
   if (!response.ok) {
     const errText = await response.text().catch(() => '');
     console.error('[ai-fitness-coach] Gemini upstream error:', response.status, errText.slice(0, 300));
-    throw new Error(`UPSTREAM_AI_ERROR_${response.status}`);
+
+    if (response.status === 429) {
+      throw new GeminiUpstreamError(
+        429,
+        'UPSTREAM_RATE_LIMITED',
+        'AI provider rate limit or quota reached. Please wait a moment and try again.'
+      );
+    }
+    if (response.status === 401 || response.status === 403) {
+      throw new GeminiUpstreamError(
+        502,
+        'PROVIDER_AUTH_ERROR',
+        'AI provider authentication failed on the server. Verify GEMINI_API_KEY in Supabase Edge Function secrets.'
+      );
+    }
+    if (response.status >= 500) {
+      throw new GeminiUpstreamError(
+        502,
+        'UPSTREAM_UNAVAILABLE',
+        'The AI provider is temporarily unavailable. Please try again in a few seconds.'
+      );
+    }
+    throw new GeminiUpstreamError(
+      502,
+      `UPSTREAM_AI_ERROR_${response.status}`,
+      'Unable to generate AI Coach response right now.'
+    );
   }
 
   const data = await response.json();
@@ -279,7 +224,11 @@ async function callGeminiAdapter(params: {
       .trim() || '';
 
   if (!replyText) {
-    throw new Error('EMPTY_AI_RESPONSE');
+    throw new GeminiUpstreamError(
+      502,
+      'EMPTY_AI_RESPONSE',
+      'The AI provider returned an empty response. Please rephrase and try again.'
+    );
   }
 
   return { reply: replyText, model };
@@ -331,7 +280,7 @@ Deno.serve(async (req: Request) => {
       );
     }
 
-    // 3. Validate request payload
+    // 3. Validate request payload (ignore any client-supplied statistics)
     const body = (await req.json()) as RequestPayload;
     const message = typeof body.message === 'string' ? body.message.trim() : '';
 
@@ -393,43 +342,33 @@ Deno.serve(async (req: Request) => {
     }
 
     const dbSessions = (sessionsRes.data as unknown as DbWorkoutSession[]) || [];
+    const dbGoals = (goalsRes.data as unknown as DbGoal[]) || [];
+    const dbPrefs = (prefsRes.data as unknown as DbPreferences | null) ?? null;
     const nowMs = Date.now();
+
     const verifiedMetrics = aggregateVerifiedPeriod(dbSessions, requestedPeriod, nowMs);
-
-    const recentCompletedSessions = dbSessions
-      .filter((s) => Boolean(s.completed_at))
-      .slice(0, 6)
-      .map((s) => ({
-        title: s.title,
-        category: s.category,
-        completed_at: s.completed_at,
-        duration_minutes: Math.round(Math.max(0, Number(s.duration_seconds) || 0) / 60),
-        estimated_calories: Math.round(Math.max(0, Number(s.calories_burned_est) || 0)),
-        average_form_score: s.average_form_score,
-        exercises_logged: (s.workout_logs ?? []).map((l) => ({
-          name: l.exercise?.name || 'Exercise',
-          slug: l.exercise?.slug || '',
-          set_number: l.set_number,
-          reps_completed: l.reps_completed,
-          weight_kg: l.weight_kg,
-          form_score: l.form_score,
-        })),
-      }));
-
-    // Merge only non-statistic advisory recommendations from client context (never trust client stats!)
-    const clientCtx =
-      body.groundedContext && typeof body.groundedContext === 'object'
-        ? body.groundedContext
-        : {};
+    const completedAllTime = dbSessions.filter((s) => Boolean(s.completed_at));
+    const verifiedPRs = computeServerPersonalRecords(completedAllTime);
+    const verifiedRecovery = computeServerMuscleFrequencyAndRecovery(dbSessions, nowMs);
+    const verifiedConsistency = computeServerWeeklyConsistency(dbSessions, dbPrefs, nowMs);
+    const verifiedGoalProgress = computeServerGoalProgress(dbGoals, nowMs);
+    const recentCompletedSessions = buildRecentCompletedSessionsForPeriod(
+      dbSessions,
+      requestedPeriod,
+      nowMs,
+      6
+    );
 
     const serverVerifiedPayload: Record<string, unknown> = {
       SERVER_VERIFIED_METRICS: verifiedMetrics,
+      SERVER_PERSONAL_RECORDS: verifiedPRs,
+      SERVER_MUSCLE_RECOVERY: verifiedRecovery,
+      SERVER_WEEKLY_CONSISTENCY: verifiedConsistency,
+      SERVER_GOAL_PROGRESS: verifiedGoalProgress,
       profile: profileRes.data ?? null,
-      fitness_goals: goalsRes.data ?? [],
-      workout_preferences: prefsRes.data ?? null,
+      workout_preferences: dbPrefs,
       recent_completed_sessions: recentCompletedSessions,
-      ai_tracked_exercises_supported: ['squats', 'pushups', 'bicep_curls'],
-      advisory_recommendations: clientCtx.advisory_recommendations ?? null,
+      ai_tracked_exercises_supported: AI_TRACKED_EXERCISES_SUPPORTED,
     };
 
     if (JSON.stringify(serverVerifiedPayload).length > MAX_CONTEXT_CHARS) {
@@ -466,8 +405,15 @@ Deno.serve(async (req: Request) => {
       model: result.model,
       provider: 'gemini',
       verifiedMetrics,
+      verifiedRecovery,
+      verifiedPRs,
+      verifiedConsistency,
+      verifiedGoalProgress,
     });
   } catch (err: unknown) {
+    if (err instanceof GeminiUpstreamError) {
+      return jsonResponse({ error: err.userMessage, code: err.code }, err.status);
+    }
     console.error('[ai-fitness-coach] Unhandled error:', err);
     return jsonResponse(
       { error: 'Unable to process AI Coach request right now. Please try again.', code: 'INTERNAL_ERROR' },

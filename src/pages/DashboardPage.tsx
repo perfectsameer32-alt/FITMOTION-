@@ -19,6 +19,8 @@ import {
   Bot
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { useLanguage } from '../contexts/LanguageContext';
+import { ThemeToggle } from '../components/ThemeToggle';
 import { Exercise, WorkoutSession } from '../types/database';
 import { workoutService, WorkoutSessionWithLogs } from '../lib/workoutService';
 import { ExerciseLibrary } from '../components/ExerciseLibrary';
@@ -39,6 +41,7 @@ interface DashboardPageProps {
 
 export const DashboardPage: React.FC<DashboardPageProps> = ({ defaultTab = 'workout' }) => {
   const { user, profile, signOut } = useAuth();
+  const { t } = useLanguage();
   const navigate = useNavigate();
 
   // Navigation tab
@@ -99,7 +102,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ defaultTab = 'work
 
   const handleSignOut = async () => {
     await signOut();
-    navigate('/login', { replace: true });
+    navigate('/', { replace: true });
   };
 
   const handleWorkoutCompleted = (completedSession: WorkoutSession) => {
@@ -179,7 +182,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ defaultTab = 'work
               }`}
             >
               <Dumbbell className="w-3.5 h-3.5" />
-              <span>Workout Engine</span>
+              <span>{t('nav.workoutEngine')}</span>
             </button>
             <button
               onClick={() => setActiveTab('plans')}
@@ -190,7 +193,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ defaultTab = 'work
               }`}
             >
               <Sparkles className="w-3.5 h-3.5" />
-              <span>AI Plans</span>
+              <span>{t('nav.plans')}</span>
             </button>
             <button
               onClick={() => setActiveTab('recommendations')}
@@ -201,7 +204,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ defaultTab = 'work
               }`}
             >
               <Activity className="w-3.5 h-3.5" />
-              <span>Recommendations</span>
+              <span>{t('nav.recommendations')}</span>
             </button>
             <button
               onClick={() => setActiveTab('progress')}
@@ -212,7 +215,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ defaultTab = 'work
               }`}
             >
               <TrendingUp className="w-3.5 h-3.5" />
-              <span>Progress</span>
+              <span>{t('nav.progress')}</span>
             </button>
             <button
               onClick={() => setActiveTab('history')}
@@ -223,7 +226,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ defaultTab = 'work
               }`}
             >
               <History className="w-3.5 h-3.5" />
-              <span>History ({sessions.length})</span>
+              <span>{t('nav.history')} ({sessions.length})</span>
             </button>
             <button
               onClick={() => setActiveTab('library')}
@@ -234,7 +237,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ defaultTab = 'work
               }`}
             >
               <BookOpen className="w-3.5 h-3.5" />
-              <span>Exercise Catalog ({exercises.length})</span>
+              <span>{t('nav.library')} ({exercises.length})</span>
             </button>
             <button
               onClick={() => setActiveTab('coach')}
@@ -245,7 +248,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ defaultTab = 'work
               }`}
             >
               <Bot className="w-3.5 h-3.5" />
-              <span>AI Coach</span>
+              <span>{t('nav.coach')}</span>
             </button>
             <button
               onClick={() => setActiveTab('studio')}
@@ -256,19 +259,21 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ defaultTab = 'work
               }`}
             >
               <Camera className="w-3.5 h-3.5 text-current" />
-              <span>AI Training Studio</span>
+              <span>{t('nav.studio')}</span>
               <span className="w-1.5 h-1.5 rounded-full bg-[#d4ff00] animate-pulse" />
             </button>
           </div>
 
           {/* User Controls */}
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-3">
+            <ThemeToggle />
+
             <Link
               to="/settings/profile"
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-white/10 bg-white/[0.03] hover:bg-white/[0.08] text-xs text-zinc-300 hover:text-white transition-colors"
             >
               <Settings className="w-3.5 h-3.5 text-[#d4ff00]" />
-              <span className="hidden sm:inline">Settings</span>
+              <span className="hidden sm:inline">{t('nav.settings')}</span>
             </Link>
 
             <button
@@ -276,7 +281,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ defaultTab = 'work
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-white/10 bg-white/[0.03] hover:bg-red-500/20 hover:border-red-500/40 text-xs text-zinc-300 hover:text-red-300 transition-colors"
             >
               <LogOut className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Sign out</span>
+              <span className="hidden sm:inline">{t('nav.signOut')}</span>
             </button>
           </div>
         </div>
@@ -308,7 +313,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ defaultTab = 'work
               <div>
                 <div className="flex items-center gap-2">
                   <h1 className="text-2xl sm:text-3xl font-black text-white font-display">
-                    Welcome back, {displayName}
+                    {t('dashboard.welcomeBack')}, {displayName}
                   </h1>
                   <span className="flex items-center gap-1 text-[10px] font-semibold text-green-400 bg-green-500/10 border border-green-500/20 px-2 py-0.5 rounded-full">
                     <CheckCircle2 className="w-3 h-3" />
@@ -326,25 +331,25 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ defaultTab = 'work
             {/* Quick Aggregate Chips (Real Supabase Data) */}
             <div className="flex items-center gap-2.5 flex-wrap">
               <div className="px-3 py-2 rounded-2xl bg-white/[0.03] border border-white/10 text-center min-w-[70px]">
-                <div className="text-[9px] font-mono uppercase text-zinc-500">Workouts</div>
+                <div className="text-[9px] font-mono uppercase text-zinc-500">{t('dashboard.workouts')}</div>
                 <div className="text-sm font-mono font-bold text-white">{totalCompletedWorkouts}</div>
               </div>
               <div className="px-3 py-2 rounded-2xl bg-white/[0.03] border border-white/10 text-center min-w-[70px]">
-                <div className="text-[9px] font-mono uppercase text-zinc-500">Trained</div>
+                <div className="text-[9px] font-mono uppercase text-zinc-500">{t('dashboard.trainingTime')}</div>
                 <div className="text-sm font-mono font-bold text-white">{totalMinutesTrained}m</div>
               </div>
               <div className="px-3 py-2 rounded-2xl bg-white/[0.03] border border-white/10 text-center min-w-[70px]">
-                <div className="text-[9px] font-mono uppercase text-zinc-500">Total Reps</div>
+                <div className="text-[9px] font-mono uppercase text-zinc-500">{t('dashboard.totalReps')}</div>
                 <div className="text-sm font-mono font-bold text-[#d4ff00]">{totalCompletedReps}</div>
               </div>
               <div className="px-3 py-2 rounded-2xl bg-white/[0.03] border border-white/10 text-center min-w-[70px]">
-                <div className="text-[9px] font-mono uppercase text-zinc-500">Avg Form</div>
+                <div className="text-[9px] font-mono uppercase text-zinc-500">{t('dashboard.avgForm')}</div>
                 <div className="text-sm font-mono font-bold text-[#d4ff00]">
                   {overallAverageFormScore !== null ? `${overallAverageFormScore}%` : '—'}
                 </div>
               </div>
               <div className="px-3 py-2 rounded-2xl bg-white/[0.03] border border-white/10 text-center min-w-[70px]">
-                <div className="text-[9px] font-mono uppercase text-zinc-500">Est. Burn</div>
+                <div className="text-[9px] font-mono uppercase text-zinc-500">{t('common.calories')}</div>
                 <div className="text-sm font-mono font-bold text-orange-400">{totalCaloriesBurned} kcal</div>
               </div>
             </div>

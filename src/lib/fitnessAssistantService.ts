@@ -44,6 +44,7 @@ export type AssistantStructuredCard =
       completedWorkouts: number;
       totalTrainingMinutes: number;
       totalReps: number;
+      totalHoldSeconds?: number;
       averageFormScore: number | null;
       estimatedCalories: number;
       dateRangeLabel: string;
@@ -416,7 +417,7 @@ export async function askFitnessAssistant(params: {
   const { userId, message, history, exercises, sessions } = params;
 
   const { data: personalContext } = await fetchUserPersonalizationContext(userId);
-  const { intent, requestedPeriod, groundedContext, cards, dataGrounded } =
+  const { intent, requestedPeriod, cards, dataGrounded } =
     buildGroundedAssistantContext({
       message,
       history,
@@ -432,7 +433,6 @@ export async function askFitnessAssistant(params: {
       history,
       intent,
       requestedPeriod,
-      groundedContext,
     },
   });
 
@@ -451,6 +451,12 @@ export async function askFitnessAssistant(params: {
       errMsg =
         'The server-side AI provider (GEMINI_API_KEY) is not configured yet on Supabase Edge Functions.';
       errCode = 'PROVIDER_NOT_CONFIGURED';
+    } else if (status === 504) {
+      errMsg = 'The AI Coach timed out while waiting for the provider. Please try again.';
+      errCode = 'UPSTREAM_TIMEOUT';
+    } else if (status === 502) {
+      errMsg = 'The AI provider is temporarily unavailable. Please try again shortly.';
+      errCode = 'UPSTREAM_UNAVAILABLE';
     }
 
     throw new AssistantServiceError(errMsg, errCode);
@@ -463,13 +469,14 @@ export async function askFitnessAssistant(params: {
     );
   }
 
-  // Override progress_summary card with authoritative server-verified metrics so card and narrative match 100%
+  // Override cards with authoritative server-verified metrics so cards and narrative match 100%
   const verified = data.verifiedMetrics as
     | {
         periodLabel?: string;
         completedWorkouts?: number;
         totalTrainingMinutes?: number;
         totalReps?: number;
+        totalHoldSeconds?: number;
         averageFormScore?: number | null;
         estimatedCalories?: number;
       }
@@ -483,6 +490,7 @@ export async function askFitnessAssistant(params: {
               completedWorkouts: verified.completedWorkouts ?? card.completedWorkouts,
               totalTrainingMinutes: verified.totalTrainingMinutes ?? card.totalTrainingMinutes,
               totalReps: verified.totalReps ?? card.totalReps,
+              totalHoldSeconds: verified.totalHoldSeconds ?? 0,
               averageFormScore:
                 verified.averageFormScore !== undefined
                   ? verified.averageFormScore

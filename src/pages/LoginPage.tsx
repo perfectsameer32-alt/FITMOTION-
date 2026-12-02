@@ -3,10 +3,13 @@ import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { Eye, EyeOff, Lock, Mail, ArrowRight, Loader2, AlertCircle } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { useLanguage } from '../contexts/LanguageContext';
 import { ConfigNotice } from '../components/auth/ConfigNotice';
+import { ThemeToggle } from '../components/ThemeToggle';
 
 export const LoginPage: React.FC = () => {
   const { signInWithEmail, signInWithOAuth, isConfigured } = useAuth();
+  const { t } = useLanguage();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -18,8 +21,9 @@ export const LoginPage: React.FC = () => {
   const [oauthLoading, setOauthLoading] = useState<'google' | 'facebook' | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  // Return location if redirected from ProtectedRoute
-  const from = (location.state as { from?: { pathname: string } })?.from?.pathname || '/dashboard';
+  // Return location if redirected from ProtectedRoute (never redirect back to landing page)
+  const rawFrom = (location.state as { from?: { pathname: string } })?.from?.pathname;
+  const from = rawFrom && rawFrom !== '/' ? rawFrom : '/dashboard';
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -57,6 +61,9 @@ export const LoginPage: React.FC = () => {
       <div className="pointer-events-none absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[500px] bg-[#d4ff00]/[0.03] rounded-full blur-[140px]" />
       <div className="pointer-events-none absolute inset-0 bg-grid-pattern opacity-30" />
 
+      <div className="absolute top-5 right-5 z-20">
+        <ThemeToggle />
+      </div>
       <div className="relative z-10 sm:mx-auto sm:w-full sm:max-w-md">
         {/* FITMOTION Logo */}
         <Link to="/" className="flex items-center justify-center gap-2.5 group mb-8 focus:outline-none">
@@ -89,10 +96,10 @@ export const LoginPage: React.FC = () => {
         >
           <div className="text-center mb-6">
             <h2 className="text-2xl font-black tracking-tight text-white font-display">
-              Welcome back
+              {t('auth.welcomeBack')}
             </h2>
             <p className="mt-1.5 text-xs text-zinc-400">
-              Sign in to your FITMOTION athlete account
+              {t('auth.signInSubtitle')}
             </p>
           </div>
 

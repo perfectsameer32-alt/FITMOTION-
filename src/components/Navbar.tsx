@@ -3,6 +3,8 @@ import { Link, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Menu, X, ArrowUpRight, Activity, User } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { useLanguage } from '../contexts/LanguageContext';
+import { ThemeToggle } from './ThemeToggle';
 
 interface NavbarProps {
   onOpenAuth?: (mode: 'signin' | 'signup') => void;
@@ -10,6 +12,7 @@ interface NavbarProps {
 
 export const Navbar: React.FC<NavbarProps> = ({ onOpenAuth }) => {
   const { user, profile } = useAuth();
+  const { t } = useLanguage();
   const navigate = useNavigate();
   const [scrolled, setScrolled] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -23,14 +26,14 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenAuth }) => {
   }, []);
 
   const navLinks = [
-    { label: 'Features', href: '#features' },
-    { label: 'How it works', href: '#how-it-works' },
+    { label: t('nav.features'), href: '#features' },
+    { label: t('nav.howItWorks'), href: '#how-it-works' },
     { label: 'Showcase', href: '#showcase' },
     { label: 'Workouts', href: '#workouts' },
-    { label: 'Dashboard', href: '#dashboard' },
-    { label: 'AI Coach', href: '#ai-coach' },
-    { label: 'Privacy', href: '#privacy' },
-    { label: 'FAQ', href: '#faq' },
+    { label: t('nav.dashboard'), href: '#dashboard' },
+    { label: t('nav.coach'), href: '#ai-coach' },
+    { label: t('nav.privacy'), href: '#privacy' },
+    { label: t('nav.faq'), href: '#faq' },
   ];
 
   const handleLinkClick = (e: React.MouseEvent<HTMLAnchorElement>, href: string) => {
@@ -108,13 +111,14 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenAuth }) => {
 
             {/* Right Action Buttons */}
             <div className="hidden sm:flex items-center gap-3">
+              <ThemeToggle />
               {user ? (
                 <Link
                   to="/dashboard"
                   className="group relative inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#d4ff00] text-black text-xs font-semibold hover:bg-[#c6f000] hover:shadow-[0_0_20px_rgba(212,255,0,0.35)] transition-all"
                 >
                   <User className="w-3.5 h-3.5 text-black" />
-                  <span>Dashboard</span>
+                  <span>{t('nav.dashboard')}</span>
                   <ArrowUpRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
                 </Link>
               ) : (
@@ -123,13 +127,13 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenAuth }) => {
                     to="/login"
                     className="px-4 py-2 text-xs font-medium text-zinc-300 hover:text-white transition-colors rounded-full hover:bg-white/5"
                   >
-                    Sign in
+                    {t('nav.login')}
                   </Link>
                   <Link
                     to="/signup"
                     className="group relative inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#d4ff00] text-black text-xs font-semibold hover:bg-[#c6f000] hover:shadow-[0_0_20px_rgba(212,255,0,0.35)] transition-all active:scale-[0.98]"
                   >
-                    <span>Get started</span>
+                    <span>{t('nav.getStarted')}</span>
                     <ArrowUpRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
                   </Link>
                 </>
@@ -138,6 +142,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenAuth }) => {
 
             {/* Mobile Hamburger Button */}
             <div className="flex items-center gap-2 lg:hidden">
+              <ThemeToggle className="sm:hidden" />
               {user ? (
                 <Link
                   to="/dashboard"

@@ -105,3 +105,126 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* ── Light Theme Layer (preserves dark theme as exact baseline) ─────────── */
+html[data-theme="light"] body {
+  background-color: #f4f6f9;
+  color: #0f172a;
+}
+
+html[data-theme="light"] ::-webkit-scrollbar-track {
+  background: #f4f6f9;
+}
+html[data-theme="light"] ::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border: 2px solid #f4f6f9;
+}
+html[data-theme="light"] ::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
+
+/* Surface overrides */
+html[data-theme="light"] .bg-\[\#080808\],
+html[data-theme="light"] .bg-\[\#080808\]\/80,
+html[data-theme="light"] .bg-\[\#080808\]\/85,
+html[data-theme="light"] .bg-\[\#050505\] {
+  background-color: #f4f6f9 !important;
+}
+
+html[data-theme="light"] .bg-\[\#0e0e12\],
+html[data-theme="light"] .bg-\[\#0e0e12\]\/90,
+html[data-theme="light"] .bg-\[\#0e0e12\]\/80,
+html[data-theme="light"] .bg-\[\#141416\],
+html[data-theme="light"] .bg-\[\#0f0f11\] {
+  background-color: #ffffff !important;
+  box-shadow: 0 4px 20px -2px rgba(15, 23, 42, 0.06);
+}
+
+html[data-theme="light"] .bg-black\/40,
+html[data-theme="light"] .bg-black\/50,
+html[data-theme="light"] .bg-black\/60,
+html[data-theme="light"] .bg-black\/70 {
+  background-color: #f8fafc !important;
+}
+
+html[data-theme="light"] .bg-white\/\[0\.02\],
+html[data-theme="light"] .bg-white\/\[0\.03\],
+html[data-theme="light"] .bg-white\/\[0\.04\],
+html[data-theme="light"] .bg-white\/\[0\.05\],
+html[data-theme="light"] .bg-white\/5 {
+  background-color: #f1f5f9 !important;
+}
+
+html[data-theme="light"] .bg-zinc-800,
+html[data-theme="light"] .bg-zinc-800\/80 {
+  background-color: #e2e8f0 !important;
+}
+
+html[data-theme="light"] .glass-panel,
+html[data-theme="light"] .glass-panel-subtle {
+  background: rgba(255, 255, 255, 0.88) !important;
+  border-color: rgba(15, 23, 42, 0.1) !important;
+}
+
+/* Text overrides */
+html[data-theme="light"] .text-white,
+html[data-theme="light"] .text-\[\#f4f4f5\] {
+  color: #0f172a !important;
+}
+
+/* Keep black text on electric-lime CTA buttons */
+html[data-theme="light"] .bg-\[\#d4ff00\],
+html[data-theme="light"] .bg-\[\#d4ff00\] * {
+  color: #09090b !important;
+}
+
+html[data-theme="light"] .text-zinc-200,
+html[data-theme="light"] .text-zinc-300 {
+  color: #334155 !important;
+}
+
+html[data-theme="light"] .text-zinc-400,
+html[data-theme="light"] .text-zinc-500 {
+  color: #475569 !important;
+}
+
+/* High-contrast electric-lime text on light surfaces */
+html[data-theme="light"] .text-\[\#d4ff00\] {
+  color: #4d6b00 !important;
+}
+
+/* Border overrides */
+html[data-theme="light"] .border-white\/5,
+html[data-theme="light"] .border-white\/\[0\.05\],
+html[data-theme="light"] .border-white\/\[0\.08\],
+html[data-theme="light"] .border-white\/10,
+html[data-theme="light"] .border-white\/15,
+html[data-theme="light"] .border-zinc-700,
+html[data-theme="light"] .border-zinc-700\/70 {
+  border-color: rgba(15, 23, 42, 0.12) !important;
+}
+
+/* Form inputs & selects */
+html[data-theme="light"] input,
+html[data-theme="light"] select,
+html[data-theme="light"] textarea {
+  color: #0f172a;
+}
+
+html[data-theme="light"] select option {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+}
+
+/* Recharts readability in light mode */
+html[data-theme="light"] .recharts-cartesian-axis-tick-value tspan {
+  fill: #475569 !important;
+}
+html[data-theme="light"] .recharts-cartesian-grid line {
+  stroke: rgba(15, 23, 42, 0.1) !important;
+}
+html[data-theme="light"] .recharts-default-tooltip {
+  background-color: #ffffff !important;
+  border-color: rgba(15, 23, 42, 0.14) !important;
+  color: #0f172a !important;
+}

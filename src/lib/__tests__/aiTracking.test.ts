@@ -471,3 +471,16 @@ test('skeleton segment map maps Yoga FormIssue IDs to affected segments only', (
   assert.ok(map.errorJoints.has(POSE_LANDMARK_INDEX.LEFT_WRIST));
   assert.ok(!map.errorJoints.has(POSE_LANDMARK_INDEX.LEFT_KNEE));
 });
+
+test('mergeYogaExercises preserves Supabase DB UUIDs without duplicating slugs', () => {
+  const dbYogaRows = YOGA_EXERCISES.map((pose, idx) => ({
+    ...pose,
+    id: `00000000-0000-4000-8000-00000000000${idx + 1}`,
+  }));
+
+  const merged = mergeYogaExercises(dbYogaRows);
+  assert.equal(merged.length, 5);
+  for (let i = 0; i < 5; i++) {
+    assert.equal(merged[i].id, `00000000-0000-4000-8000-00000000000${i + 1}`);
+  }
+});

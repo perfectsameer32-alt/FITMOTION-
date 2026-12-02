@@ -45,11 +45,14 @@ export const AuthCallbackPage: React.FC = () => {
       }
 
       try {
-        // 1. If a PKCE authorization code is in the URL query, explicitly exchange it for a session
+        // 1. If a PKCE authorization code is in the URL query and no session was auto-exchanged yet, exchange it
         if (authCode) {
-          const { error: exchangeError } = await supabase.auth.exchangeCodeForSession(authCode);
-          if (exchangeError) {
-            console.warn('exchangeCodeForSession warning:', exchangeError.message);
+          const { data: { session: existingSession } } = await supabase.auth.getSession();
+          if (!existingSession) {
+            const { error: exchangeError } = await supabase.auth.exchangeCodeForSession(authCode);
+            if (exchangeError) {
+              console.warn('exchangeCodeForSession warning:', exchangeError.message);
+            }
           }
         }
 

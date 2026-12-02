@@ -6,10 +6,28 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content="FITMOTION — AI-powered personal fitness coach. Train smarter. Move better. Live stronger with real-time pose tracking and posture feedback." />
     <title>FITMOTION — AI-Powered Personal Fitness Coach</title>
-    <!-- Google Fonts for premium typography -->
+    <!-- Google Fonts for premium typography + Hindi & Kannada Unicode -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Noto+Sans+Devanagari:wght@400;500;600;700&family=Noto+Sans+Kannada:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+    <script>
+      (function () {
+        try {
+          var savedTheme = localStorage.getItem('fitmotion_theme');
+          var theme = (savedTheme === 'light' || savedTheme === 'dark')
+            ? savedTheme
+            : (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+          var root = document.documentElement;
+          root.classList.toggle('dark', theme === 'dark');
+          root.setAttribute('data-theme', theme);
+          root.style.colorScheme = theme;
+          var savedLang = localStorage.getItem('fitmotion_language');
+          if (savedLang === 'en' || savedLang === 'hi' || savedLang === 'kn') {
+            root.lang = savedLang;
+          }
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body class="bg-[#080808] text-[#f4f4f5] antialiased selection:bg-[#d4ff00]/20 selection:text-[#d4ff00] overflow-x-hidden min-h-screen">
     <div id="root"></div>
