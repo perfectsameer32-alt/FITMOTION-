@@ -1672,22 +1672,21 @@ export const AITrainingStudio: React.FC<AITrainingStudioProps> = ({
           </div>
 
           {/* Camera Feed + Skeleton Overlay */}
-          <div className="w-full rounded-2xl border border-white/10 bg-black/70 p-3 sm:p-4 flex justify-center">
-            <div className="relative w-full max-w-[290px] sm:max-w-[320px] aspect-[9/16] rounded-xl overflow-hidden border border-white/10 bg-black flex items-center justify-center shadow-inner">
-              {/* Live video element */}
-              <video
-                ref={videoRef}
-                autoPlay
-                playsInline
-                muted
-                className={`w-full h-full object-contain transform -scale-x-100 ${cameraState === 'active' ? 'block' : 'hidden'}`}
-              />
+          <div className="relative aspect-video w-full rounded-2xl overflow-hidden border border-white/10 bg-black flex items-center justify-center shadow-inner">
+            {/* Live video element */}
+            <video
+              ref={videoRef}
+              autoPlay
+              playsInline
+              muted
+              className={`w-full h-full object-cover transform -scale-x-100 ${cameraState === 'active' ? 'block' : 'hidden'}`}
+            />
 
-              {/* Skeleton overlay canvas — matches video dimensions */}
-              <canvas
-                ref={canvasRef}
-                className={`absolute inset-0 w-full h-full object-contain pointer-events-none z-10 ${cameraState === 'active' ? 'block' : 'hidden'}`}
-              />
+            {/* Skeleton overlay canvas — matches video dimensions */}
+            <canvas
+              ref={canvasRef}
+              className={`absolute inset-0 w-full h-full pointer-events-none z-10 ${cameraState === 'active' ? 'block' : 'hidden'}`}
+            />
 
             {/* Camera Idle State (or AI Coming Soon State) */}
             {!isAISupported ? (
@@ -1793,7 +1792,6 @@ export const AITrainingStudio: React.FC<AITrainingStudioProps> = ({
                 </button>
               </div>
             )}
-            </div>
           </div>
 
           {/* Pose Overlay Color Legend */}
