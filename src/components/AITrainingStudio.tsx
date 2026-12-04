@@ -1758,6 +1758,41 @@ export const AITrainingStudio: React.FC<AITrainingStudioProps> = ({
                 <span>{overlayWatermarkText()}</span>
               </div>
             )}
+
+            {/* Pose Model Error Banner with Retry when camera is active */}
+            {cameraState === 'active' && poseState.status === 'error' && (
+              <div className="absolute inset-x-3 bottom-3 z-20 rounded-xl bg-black/85 backdrop-blur-md border border-red-500/40 p-3 text-center space-y-2 shadow-lg">
+                <p className="text-[11px] text-red-300 leading-snug break-words">
+                  {poseState.errorMessage || 'Failed to initialize AI pose detection model.'}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    closePoseLandmarker();
+                    initialisePoseLandmarker((status, errorMsg) => {
+                      setPoseState(prev => ({
+                        ...prev,
+                        status,
+                        errorMessage: errorMsg ?? (status === 'error' ? prev.errorMessage : null),
+                      }));
+                    })
+                      .then(() => {
+                        startDetectionLoop();
+                      })
+                      .catch(err => {
+                        setPoseState(prev => ({
+                          ...prev,
+                          status: 'error',
+                          errorMessage: err instanceof Error ? err.message : 'Failed to load pose model.',
+                        }));
+                      });
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-[#d4ff00] text-black text-[11px] font-bold hover:bg-[#bfe600] transition-colors cursor-pointer"
+                >
+                  Retry Pose Model
+                </button>
+              </div>
+            )}
             </div>
           </div>
 

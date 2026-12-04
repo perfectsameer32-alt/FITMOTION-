@@ -81,12 +81,56 @@ export const KEY_JOINTS = new Set([
 
 // ── Service singleton ─────────────────────────────────────────────────
 
-const MODEL_PATH = '/models/pose_landmarker_lite.task';
-// Official CDN for the WASM fileset (loaded once)
-const WASM_CDN = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@latest/wasm';
+// Pin WASM fileset to the exact installed @mediapipe/tasks-vision version (1.2.3).
+// Using @latest caused a mismatch once 1.3.0 was published on jsDelivr.
+const TASKS_VISION_VERSION = '1.2.3';
+const WASM_SOURCES = [
+  `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${TASKS_VISION_VERSION}/wasm`,
+  `https://unpkg.com/@mediapipe/tasks-vision@${TASKS_VISION_VERSION}/wasm`,
+];
+const MODEL_SOURCES = [
+  '/models/pose_landmarker_lite.task',
+  'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task',
+];
 
 let landmarkerInstance: PoseLandmarker | null = null;
 let initPromise: Promise<PoseLandmarker> | null = null;
+let initGeneration = 0;
+let lastDetectTimestampMs = -1;
+
+async function createLandmarkerWithFallback(
+  wasmUrl: string,
+  modelAssetPath: string,
+): Promise<PoseLandmarker> {
+  const vision = await FilesetResolver.forVisionTasks(wasmUrl);
+
+  try {
+    return await PoseLandmarker.createFromOptions(vision, {
+      baseOptions: {
+        modelAssetPath,
+        delegate: 'GPU',
+      },
+      runningMode: 'VIDEO',
+      numPoses: 1,
+      minPoseDetectionConfidence: 0.5,
+      minPosePresenceConfidence: 0.5,
+      minTrackingConfidence: 0.5,
+    });
+  } catch (gpuErr) {
+    console.warn('[PoseService] GPU delegate unavailable, falling back to CPU.', gpuErr);
+    return await PoseLandmarker.createFromOptions(vision, {
+      baseOptions: {
+        modelAssetPath,
+        delegate: 'CPU',
+      },
+      runningMode: 'VIDEO',
+      numPoses: 1,
+      minPoseDetectionConfidence: 0.5,
+      minPosePresenceConfidence: 0.5,
+      minTrackingConfidence: 0.5,
+    });
+  }
+}
 
 /**
  * Initialise the PoseLandmarker exactly once.
@@ -102,51 +146,36 @@ export async function initialisePoseLandmarker(
   // Already in progress (deduplicate)
   if (initPromise) return initPromise;
 
+  const currentGen = ++initGeneration;
+
   initPromise = (async () => {
     onStatusChange?.('loading-model');
 
-    try {
-      const vision = await FilesetResolver.forVisionTasks(WASM_CDN);
+    let lastError: unknown = null;
 
-      // Try GPU first, fall back to CPU
-      let landmarker: PoseLandmarker;
-      try {
-        landmarker = await PoseLandmarker.createFromOptions(vision, {
-          baseOptions: {
-            modelAssetPath: MODEL_PATH,
-            delegate: 'GPU',
-          },
-          runningMode: 'VIDEO',
-          numPoses: 1,
-          minPoseDetectionConfidence: 0.5,
-          minPosePresenceConfidence: 0.5,
-          minTrackingConfidence: 0.5,
-        });
-      } catch {
-        // GPU failed — fall back to CPU silently
-        console.warn('[PoseService] GPU delegate unavailable, falling back to CPU.');
-        landmarker = await PoseLandmarker.createFromOptions(vision, {
-          baseOptions: {
-            modelAssetPath: MODEL_PATH,
-            delegate: 'CPU',
-          },
-          runningMode: 'VIDEO',
-          numPoses: 1,
-          minPoseDetectionConfidence: 0.5,
-          minPosePresenceConfidence: 0.5,
-          minTrackingConfidence: 0.5,
-        });
+    for (const wasmUrl of WASM_SOURCES) {
+      for (const modelAssetPath of MODEL_SOURCES) {
+        try {
+          const landmarker = await createLandmarkerWithFallback(wasmUrl, modelAssetPath);
+          if (currentGen !== initGeneration) {
+            landmarker.close();
+            throw new Error('Pose landmarker initialization was cancelled.');
+          }
+          landmarkerInstance = landmarker;
+          lastDetectTimestampMs = -1;
+          onStatusChange?.('camera-ready');
+          return landmarker;
+        } catch (err) {
+          lastError = err;
+          console.warn(`[PoseService] Init attempt failed (${wasmUrl}, ${modelAssetPath}):`, err);
+        }
       }
-
-      landmarkerInstance = landmarker;
-      onStatusChange?.('camera-ready');
-      return landmarker;
-    } catch (err) {
-      initPromise = null; // allow retry
-      const msg = err instanceof Error ? err.message : String(err);
-      onStatusChange?.('error', `Model load failed: ${msg}`);
-      throw err;
     }
+
+    initPromise = null; // allow retry
+    const msg = lastError instanceof Error ? lastError.message : String(lastError ?? 'Unknown initialization error');
+    onStatusChange?.('error', `Model load failed: ${msg}`);
+    throw lastError instanceof Error ? lastError : new Error(msg);
   })();
 
   return initPromise;
@@ -155,16 +184,24 @@ export async function initialisePoseLandmarker(
 /**
  * Run inference on a single video frame.
  * Returns the full PoseLandmarkerResult or null when nothing is detected.
- * Uses monotonically increasing timestamps via performance.now().
+ * Enforces strictly monotonically increasing timestamps for MediaPipe VIDEO mode.
  */
 export function detectPose(
   video: HTMLVideoElement,
   timestampMs: number,
 ): PoseLandmarkerResult | null {
   if (!landmarkerInstance) return null;
+  if (video.readyState < 2 || video.videoWidth === 0 || video.videoHeight === 0) {
+    return null;
+  }
+
+  const safeTimestamp = Math.max(Math.round(timestampMs), lastDetectTimestampMs + 1);
+  lastDetectTimestampMs = safeTimestamp;
+
   try {
-    return landmarkerInstance.detectForVideo(video, timestampMs);
-  } catch {
+    return landmarkerInstance.detectForVideo(video, safeTimestamp);
+  } catch (err) {
+    console.warn('[PoseService] detectForVideo frame error:', err);
     return null;
   }
 }
@@ -173,9 +210,11 @@ export function detectPose(
  * Close the landmarker and free WASM / GPU memory.
  */
 export function closePoseLandmarker(): void {
+  initGeneration++;
   if (landmarkerInstance) {
     landmarkerInstance.close();
     landmarkerInstance = null;
   }
   initPromise = null;
+  lastDetectTimestampMs = -1;
 }
