@@ -484,3 +484,29 @@ test('mergeYogaExercises preserves Supabase DB UUIDs without duplicating slugs',
     assert.equal(merged[i].id, `00000000-0000-4000-8000-00000000000${i + 1}`);
   }
 });
+
+test('all 27 AI-tracked exercises have verified YouTube Shorts demonstration videos', () => {
+  const aiTrackedEntries = Object.values(EXERCISE_VIDEO_REGISTRY).filter((entry) =>
+    isExerciseAITracked(entry.slug)
+  );
+
+  assert.equal(aiTrackedEntries.length, 27, 'Expected exactly 27 AI-tracked exercises in registry');
+
+  for (const entry of aiTrackedEntries) {
+    assert.equal(entry.status, 'verified', `Expected verified video for ${entry.slug}`);
+    assert.equal(entry.isShort, true, `Expected isShort=true for ${entry.slug}`);
+    assert.ok(entry.youtubeId && entry.youtubeId.length > 0, `Missing youtubeId for ${entry.slug}`);
+    assert.ok(
+      entry.shortsUrl?.startsWith('https://www.youtube.com/shorts/'),
+      `Invalid shortsUrl for ${entry.slug}: ${entry.shortsUrl}`
+    );
+    assert.ok(
+      entry.embedUrl?.startsWith('https://www.youtube-nocookie.com/embed/'),
+      `Invalid embedUrl for ${entry.slug}: ${entry.embedUrl}`
+    );
+
+    const resolved = getExerciseVideoConfig(entry.slug);
+    assert.ok(resolved, `Could not resolve video config for ${entry.slug}`);
+    assert.equal(resolved.youtubeId, entry.youtubeId);
+  }
+});

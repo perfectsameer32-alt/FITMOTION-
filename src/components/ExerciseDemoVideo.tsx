@@ -93,6 +93,7 @@ export const ExerciseDemoVideo: React.FC<ExerciseDemoVideoProps> = ({
           }
         >
           <iframe
+            key={videoConfig.youtubeId}
             src={`${videoConfig.embedUrl}?rel=0&modestbranding=1`}
             title={videoConfig.videoTitle || exerciseName}
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
@@ -107,7 +108,7 @@ export const ExerciseDemoVideo: React.FC<ExerciseDemoVideoProps> = ({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-1">
         <div className="min-w-0">
           <div className="text-xs font-semibold text-white truncate">
-            {videoConfig.videoTitle}
+            {exerciseName} — {videoConfig.videoTitle}
           </div>
           <div className="text-[11px] text-zinc-500">
             Privacy-enhanced embed (youtube-nocookie.com)
